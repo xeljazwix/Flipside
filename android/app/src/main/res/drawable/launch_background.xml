@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flipside launch screen: the bare Mist / Night surface. The app's intro
+     molds the cassette out of it. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/flipside_splash" />
+</layer-list>

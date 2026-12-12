@@ -1,0 +1,286 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../models/music_models.dart';
+import 'stream_service.dart';
+
+/// Downloads tracks for offline playback.
+///
+/// Uses the same direct (cipher-free) streams as playback and fetches them
+/// in 1 MiB ranges: googlevideo throttles or cuts single long requests.
+/// Track metadata is kept next to the audio (`<id>.json`) so downloads can
+/// be listed and played without network.
+class DownloadService {
+  static final DownloadService instance = DownloadService._();
+  DownloadService._();
+
+  static const _chunk = 1 << 20;
+  static const _extensions = ['webm', 'm4a', 'mp4', 'mp3', 'aac'];
+
+  final Dio _dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 15),
+    receiveTimeout: const Duration(seconds: 30),
+  ));
+
+  final Map<String, double> activeDownloads = {};
+
+  /// Callback for progress updates (1.0 done, -1.0 failed).
+  Function(String videoId, double progress)? onProgress;
+
+  Future<Directory>? _dirFuture;
+
+  /// The downloads folder, resolved once (path_provider goes through JNI).
+  Future<Directory> _dir() => _dirFuture ??= () async {
+        final appDir = await getApplicationDocumentsDirectory();
+        final d = Directory('${appDir.path}/downloads');
+        if (!await d.exists()) await d.create(recursive: true);
+        return d;
+      }();
+
+  Future<Set<String>> downloadedIds() async {
+    final dir = await _dir();
+    final ids = <String>{};
+    await for (final f in dir.list()) {
+      if (f is! File) continue;
+      final name = f.uri.pathSegments.last;
+      final dot = name.lastIndexOf('.');
+      if (dot <= 0) continue;
+      if (_extensions.contains(name.substring(dot + 1))) {
+        ids.add(name.substring(0, dot));
+      }
+    }
+    return ids;
+  }
+
+  Future<void> downloadTrack(
+    FlipTrack track,
+    AudioQuality quality, {
+    bool explicit = true,
+    bool jiosaavnEnabled = true,
+  }) async {
+    if (activeDownloads.containsKey(track.id)) return;
+    activeDownloads[track.id] = 0.0;
+    onProgress?.call(track.id, 0.0);
+
+    File? part;
+    try {
+      final stream = await StreamService.instance.extractDirect(
+        track.id,
+        quality: quality,
+        title: track.title,
+        artist: track.artistName,
+        artists: track.artists.map((a) => a.name).toList(),
+        duration: track.duration,
+        explicit: explicit,
+        jiosaavnEnabled: jiosaavnEnabled,
+      );
+      if (stream == null) throw Exception('No downloadable stream');
+
+      final ext = stream.mimeType.contains('webm')
+          ? 'webm'
+          : (stream.mimeType == 'audio/aac' ? 'aac' : 'm4a');
+      final dir = await _dir();
+      part = File('${dir.path}/${track.id}.$ext.part');
+      final sink = part.openWrite();
+
+      // Total size: from the URL's clen, else the first response.
+      int? total = int.tryParse(Uri.parse(stream.url).queryParameters['clen'] ?? '');
+      var offset = 0;
+      try {
+        while (total == null || offset < total) {
+          final end = total == null ? offset + _chunk - 1 : (offset + _chunk - 1).clamp(0, total - 1);
+          final r = await _dio.get<List<int>>(
+            stream.url,
+            options: Options(
+              responseType: ResponseType.bytes,
+              headers: {...stream.headers, 'Range': 'bytes=$offset-$end'},
+            ),
+          );
+          final bytes = r.data ?? const [];
+          if (bytes.isEmpty) break;
+          if (total == null) {
+            final cr = r.headers.value('content-range'); // bytes 0-1/12345
+            total = int.tryParse(cr?.split('/').last ?? '') ?? bytes.length;
+          }
+          sink.add(bytes);
+          offset += bytes.length;
+          final p = (offset / total).clamp(0.0, 0.999);
+          activeDownloads[track.id] = p;
+          onProgress?.call(track.id, p);
+        }
+      } finally {
+        await sink.flush();
+        await sink.close();
+      }
+
+      await part.rename('${dir.path}/${track.id}.$ext');
+      await File('${dir.path}/${track.id}.json').writeAsString(jsonEncode({
+        'id': track.id,
+        'title': track.title,
+        'artist': track.artistName,
+        'artistId': track.artistId,
+        'album': track.albumName,
+        'albumId': track.albumId,
+        'thumb': track.largeThumbnail ?? track.thumbnailUrl,
+        'duration': track.duration?.inSeconds,
+        'quality': quality.name,
+        'bitrate': stream.bitrate,
+        'mime': stream.mimeType,
+        'itag': stream.itag,
+        'source': stream.source,
+      }));
+
+      activeDownloads.remove(track.id);
+      onProgress?.call(track.id, 1.0);
+    } catch (e) {
+      debugPrint('[DownloadService] Download failed for ${track.id}: $e');
+      try {
+        if (part != null && await part.exists()) await part.delete();
+      } catch (_) {}
+      activeDownloads.remove(track.id);
+      onProgress?.call(track.id, -1.0);
+    }
+  }
+
+  Future<bool> isDownloaded(String videoId) async =>
+      (await getOfflinePath(videoId)) != null;
+
+  Future<String?> getOfflinePath(String videoId) async {
+    final dir = await _dir();
+    for (final ext in _extensions) {
+      final file = File('${dir.path}/$videoId.$ext');
+      if (await file.exists()) return file.path;
+    }
+    return null;
+  }
+
+  Future<StreamResult?> getOfflineStream(String videoId) async {
+    final path = await getOfflinePath(videoId);
+    if (path == null) return null;
+    final dir = await _dir();
+    final defaultMime = path.endsWith('.webm')
+        ? 'audio/webm'
+        : (path.endsWith('.aac') ? 'audio/aac' : 'audio/mp4');
+    var bitrate = 0;
+    var mime = defaultMime;
+    var itag = 0;
+    var source = 'offline';
+    try {
+      final meta = File('${dir.path}/$videoId.json');
+      if (await meta.exists()) {
+        final j = jsonDecode(await meta.readAsString());
+        if (j is Map) {
+          bitrate = (j['bitrate'] as num?)?.toInt() ?? 0;
+          mime = j['mime']?.toString().trim().isNotEmpty == true
+              ? j['mime'].toString()
+              : defaultMime;
+          itag = (j['itag'] as num?)?.toInt() ?? 0;
+          if (j['source']?.toString().trim().isNotEmpty == true) {
+            source = j['source'].toString();
+          }
+        }
+      }
+    } catch (_) {}
+    return StreamResult(
+      url: 'file://$path',
+      mimeType: mime,
+      bitrate: bitrate,
+      itag: itag,
+      isLocalFile: true,
+      source: source,
+    );
+  }
+
+  Future<List<FlipTrack>> listDownloads() async {
+    final dir = await _dir();
+    final out = <(DateTime, FlipTrack)>[];
+    await for (final f in dir.list()) {
+      if (f is! File || !f.path.endsWith('.json')) continue;
+      try {
+        final m = jsonDecode(await f.readAsString()) as Map;
+        final id = m['id'].toString();
+        if (await getOfflinePath(id) == null) continue;
+        out.add((
+          await f.lastModified(),
+          FlipTrack(
+            id: id,
+            title: m['title']?.toString() ?? 'Unknown',
+            artistName: m['artist']?.toString() ?? 'Unknown Artist',
+            artistId: m['artistId']?.toString(),
+            albumName: m['album']?.toString(),
+            albumId: m['albumId']?.toString(),
+            thumbnailUrl: m['thumb']?.toString(),
+            duration: m['duration'] is int
+                ? Duration(seconds: m['duration'] as int)
+                : null,
+            videoType: 'MUSIC_VIDEO_TYPE_ATV',
+          ),
+        ));
+      } catch (_) {}
+    }
+    out.sort((a, b) => b.$1.compareTo(a.$1));
+    return out.map((e) => e.$2).toList();
+  }
+
+  Future<void> deleteDownload(String videoId) async {
+    final dir = await _dir();
+    for (final ext in [..._extensions, 'json']) {
+      final file = File('${dir.path}/$videoId.$ext');
+      if (await file.exists()) await file.delete();
+    }
+  }
+
+  Future<void> clearAllDownloads() async {
+    final appDir = await getApplicationDocumentsDirectory();
+    final d = Directory('${appDir.path}/downloads');
+    if (await d.exists()) await d.delete(recursive: true);
+    _dirFuture = null; // recreated on next use
+  }
+
+  Future<void> downloadMany(
+    List<FlipTrack> tracks,
+    AudioQuality quality, {
+    bool explicit = true,
+    bool jiosaavnEnabled = true,
+  }) async {
+    final pending = tracks.where((t) => !activeDownloads.containsKey(t.id)).toList();
+    for (var i = 0; i < pending.length; i += 2) {
+      await Future.wait(pending.skip(i).take(2).map((t) => downloadTrack(
+            t,
+            quality,
+            explicit: explicit,
+            jiosaavnEnabled: jiosaavnEnabled,
+          )));
+    }
+  }
+
+  Future<void> downloadAlbum(
+    FlipAlbum album,
+    AudioQuality quality, {
+    bool explicit = true,
+    bool jiosaavnEnabled = true,
+  }) =>
+      downloadMany(
+        album.tracks,
+        quality,
+        explicit: explicit,
+        jiosaavnEnabled: jiosaavnEnabled,
+      );
+
+  Future<void> downloadPlaylist(
+    FlipPlaylist playlist,
+    AudioQuality quality, {
+    bool explicit = true,
+    bool jiosaavnEnabled = true,
+  }) =>
+      downloadMany(
+        playlist.tracks,
+        quality,
+        explicit: explicit,
+        jiosaavnEnabled: jiosaavnEnabled,
+      );
+}

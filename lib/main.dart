@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
+import 'core/theme/theme_provider.dart';
+import 'core/networking/app_router.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/appearance_provider.dart';
+import 'core/theme/neumorphic_theme.dart';
+import 'core/api/youtube_music_service.dart';
+import 'core/player/audio_handler.dart';
+import 'core/ui/screen_shape.dart';
+import 'core/ui/widgets/launch_intro.dart';
+import 'core/debug/app_log.dart';
+import 'core/onboarding/onboarding.dart';
+import 'features/about/updates_screen.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // First: decides whether this is a fresh install (onboarding) before
+  // anything else writes settings or the log.
+  await Onboarding.check();
+  await AppLog.start();
+
+  // Liquid glass (optional style): loads its shaders from disk, no GPU work.
+  try {
+    await lg.LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
+  } catch (e) {
+    debugPrint('[Flipside] liquid glass init failed: $e');
+  }
+
+  try {
+    await YouTubeMusicService.instance.initialize();
+  } catch (e) {
+    debugPrint('[Flipside] YouTube Music init failed: $e');
+  }
+
+  try {
+    flipsideAudioHandler = await AudioService.init(
+      builder: () => FlipsideAudioHandler(),
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'com.flipside.audio',
+        androidNotificationChannelName: 'Flipside Playback',
+        androidNotificationIcon: 'drawable/ic_stat_flipside',
+        // Stay a foreground service while paused: Android 12+ refuses to
+        // start one again from the background, so resuming from Bluetooth
+        // or the lock screen would fail. The service's wake lock is ended
+        // by the player's idle release instead (see PlayerNotifier).
+        androidNotificationOngoing: false,
+        androidStopForegroundOnPause: false,
+        // Media buttons (headphones, car, Bluetooth) must not wake a closed
+        // app: Android then starts the media service with nothing to play,
+        // and kills the app as "not responding" a few seconds later. While
+        // the app is running its buttons still work through the session.
+        androidResumeOnClick: false,
+      ),
+    );
+  } catch (e) {
+    debugPrint('[Flipside] AudioService init failed: $e');
+  }
+
+  // Launch intro settings, name and resume line, read while the system
+  // splash is still showing.
+  LaunchIntro.boot = await LaunchBoot.load();
+
+  runApp(const ProviderScope(child: FlipsideApp()));
+
+  // The screen's corner radius, once the window is attached (liquid glass
+  // top bars follow it).
+  WidgetsBinding.instance.addPostFrameCallback((_) => ScreenShape.load());
+
+  // A new GitHub release, offered a few seconds after launch (not over the
+  // onboarding).
+  if (!Onboarding.pending) checkForUpdateOnStart();
+}
+
+class FlipsideApp extends ConsumerWidget {
+  const FlipsideApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeProvider);
+    final appearance = ref.watch(appearanceProvider);
+    final dynamicAccent = ref.watch(accentProvider);
+    final accentColor = appearance.accentMode == AccentMode.fixed
+        ? appearance.fixedAccent
+        : dynamicAccent;
+    NeuTheme.depth = appearance.depth;
+    // Background tint / AMOLED: must be set before the themes are built.
+    NeuTheme.applyPalette(tint: appearance.tint, amoled: appearance.amoled);
+
+    return MaterialApp.router(
+      title: 'Flipside',
+      theme: AppTheme.lightTheme(accentColor),
+      darkTheme: AppTheme.darkTheme(accentColor),
+      themeMode: themeMode,
+      // No theme tween: interpolating ThemeData rebuilds every widget that
+      // reads the theme on every frame, which stalled each track change
+      // (the accent follows the artwork).
+      themeAnimationDuration: Duration.zero,
+      routerConfig: AppRouter.router,
+      builder: (context, child) => LaunchIntro(child: child ?? const SizedBox.shrink()),
+      debugShowCheckedModeBanner: false,
+    );
+  }
+}

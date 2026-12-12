@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flipside notification glyph (status bar). White silhouette; the system tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M3.95,4.83L20.05,4.83A2.95,2.95 0 0 1 23,7.78L23,16.22A2.95,2.95 0 0 1 20.05,19.17L18.11,19.17A0.39,0.39 0 0 1 17.78,18.98L16.24,16.41A0.39,0.39 0 0 0 15.9,16.22L8.1,16.22A0.39,0.39 0 0 0 7.76,16.41L6.22,18.98A0.39,0.39 0 0 1 5.89,19.17L3.95,19.17A2.95,2.95 0 0 1 1,16.22L1,7.78A2.95,2.95 0 0 1 3.95,4.83ZM7.48,7.09H16.52A3.73,3.73 0 0 1 20.25,10.82V10.82A3.73,3.73 0 0 1 16.52,14.55H7.48A3.73,3.73 0 0 1 3.75,10.82V10.82A3.73,3.73 0 0 1 7.48,7.09ZM5.32,10.82A2.16,2.16 0 1 1 9.64,10.82A2.16,2.16 0 1 1 5.32,10.82ZM15.34,10.82A1.18,1.18 0 1 1 17.7,10.82A1.18,1.18 0 1 1 15.34,10.82Z" />
+</vector>

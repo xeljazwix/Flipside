@@ -1,0 +1,27 @@
+name: Feedback or idea
+description: Suggest a feature, an improvement, or tell us what you think.
+title: "[Feedback] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the feedback! Check [docs/ROADMAP.md](https://github.com/xeljazwix/Flipside/blob/main/docs/ROADMAP.md) and the open issues to see if your idea is already planned.
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Your feedback
+      description: What would you like to see, change or improve, and why?
+    validations:
+      required: true
+  - type: textarea
+    id: device
+    attributes:
+      label: Device
+      description: App version, phone model and Android version (filled in by the app).
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Mockups, screenshots or examples from other apps.

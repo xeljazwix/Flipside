@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Side B: the flipped cassette in ink on Paper. Pre-Android 8 launcher icon: both layers stacked. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_icon_sideb_background" />
+    <item android:drawable="@drawable/ic_icon_sideb_foreground" />
+</layer-list>

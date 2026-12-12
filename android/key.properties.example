@@ -1,0 +1,6 @@
+# Copy to android/key.properties (git-ignored) and fill in your own values.
+# Without key.properties, release builds are signed with the debug key.
+storeFile=C:/Users/you/.android-keys/flipside-release.jks
+storePassword=your-keystore-password
+keyAlias=flipside
+keyPassword=your-key-password
