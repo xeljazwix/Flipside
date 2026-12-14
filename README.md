@@ -21,7 +21,7 @@ controls, word-by-word lyrics, motion artwork and a built-in AI music assistant.
 [![X](https://img.shields.io/badge/@xEljazwi-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/xEljazwi)
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/xeljazwix)
 
-[![Get it on Orion Store](https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png)](https://rookieenough.github.io/Orion-Data/app/?id=flipside)
+<a href="https://rookieenough.github.io/Orion-Data/app/?id=flipside"><img src="https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png" alt="Get it on Orion Store" height="50"></a>
 
 [**Download**](https://github.com/xeljazwix/Flipside/releases/latest) ·
 [Features](#features) ·
