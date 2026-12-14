@@ -1,164 +1,103 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../api/youtube_music_service.dart';
 import 'apple_lyrics.dart';
+import 'lyrics_sources.dart';
 
-/// Synced lyrics from Apple Music, LRCLib (https://lrclib.net) and YouTube
-/// Music's own lyrics endpoint, in that order.
+/// Lyrics from every source in [LyricsSource], looked up together.
 class LyricsService {
   static final LyricsService instance = LyricsService._();
   LyricsService._();
 
   static const String _lrcLibBase = 'https://lrclib.net/api';
+  static const _lrcLibHeaders = {'User-Agent': 'Flipside/1.0 (https://github.com/xeljazwix/Flipside)'};
 
-  /// How long the Apple Music lyrics are waited for before other sources.
-  static const appleWait = Duration(seconds: 6);
-
-  Future<LyricsResult> fetchLyrics({
-    required String trackName,
-    required String artistName,
-    String? albumName,
-    Duration? duration,
-    String? videoId,
-    List<String> artists = const [],
-  }) async {
-    // Apple Music: word-synced for most popular songs. It goes through a
-    // third-party proxy that is sometimes slow; after a few seconds the
-    // other sources are shown meanwhile, and the Apple lyrics replace them
-    // once they arrive (LyricsNotifier asks again).
-    final apple = await AppleLyrics.instance
-        .fetch(title: trackName, artist: artistName, artists: artists, duration: duration)
-        .timeout(appleWait, onTimeout: () => null);
-    if (apple != null) return apple;
-
-    try {
-      final result = await _fetchFromLrcLib(
-        trackName: trackName,
-        artistName: artistName,
-        albumName: albumName,
-        duration: duration,
-      );
-      if (result != null) return result;
-    } catch (e) {
-      debugPrint('[LyricsService] LRCLib error: $e');
-    }
-
-    try {
-      final result = await _searchLrcLib(
-        trackName: trackName,
-        artistName: artistName,
-      );
-      if (result != null) return result;
-    } catch (e) {
-      debugPrint('[LyricsService] LRCLib search error: $e');
-    }
-
-    if (videoId != null) {
+  /// Asks every source at once and yields each one that has the song, as it
+  /// arrives. YouTube Music's plain text is asked only when no other source
+  /// had anything. The stream closes when every source has answered.
+  Stream<LyricsResult> fetchAll(LyricsQuery q) {
+    final out = StreamController<LyricsResult>();
+    var found = false;
+    Future<void> ask(Future<LyricsResult?> Function() f) async {
       try {
-        final ytLyrics = await YouTubeMusicService.instance.getLyrics(videoId);
-        if (ytLyrics != null && ytLyrics.isNotEmpty) {
-          return LyricsResult(
-            plainLyrics: ytLyrics,
-            syncedLines: null,
-            source: 'YouTube Music',
-          );
+        final r = await f();
+        if (r != null && r.hasAnyLyrics && !out.isClosed) {
+          found = true;
+          out.add(r);
         }
       } catch (e) {
-        debugPrint('[LyricsService] YouTube lyrics error: $e');
+        debugPrint('[LyricsService] $e');
       }
     }
 
-    return LyricsResult(
-      plainLyrics: null,
-      syncedLines: null,
-      source: 'none',
+    Future.wait([
+      ask(() => AppleLyrics.instance.fetch(
+            title: q.title,
+            artist: q.artist,
+            artists: q.artists,
+            duration: q.duration,
+          )),
+      ask(() => LyricsSources.lyricsPlus(q)),
+      ask(() => LyricsSources.lrcRed(q)),
+      ask(() => LyricsSources.unison(q)),
+      ask(() => LyricsSources.lrcMux(q)),
+      ask(() => _lrcLib(q)),
+    ]).then((_) async {
+      if (!found && q.videoId != null) {
+        await ask(() async {
+          final text = await YouTubeMusicService.instance.getLyrics(q.videoId!);
+          return text == null || text.isEmpty
+              ? null
+              : LyricsResult(plainLyrics: text, source: LyricsSource.youtube.label);
+        });
+      }
+      await out.close();
+    });
+    return out.stream;
+  }
+
+  Future<LyricsResult?> _lrcLib(LyricsQuery q) async {
+    final params = <String, String>{'track_name': q.title, 'artist_name': q.artist};
+    if (q.album != null) params['album_name'] = q.album!;
+    if (q.duration != null) params['duration'] = q.duration!.inSeconds.toString();
+    final exact = await _lrcLibGet(Uri.parse('$_lrcLibBase/get').replace(queryParameters: params));
+    if (exact is Map) return lrcLibResult(exact);
+    final found = await _lrcLibGet(
+      Uri.parse('$_lrcLibBase/search').replace(queryParameters: {'q': '${q.artist} ${q.title}'}),
     );
-  }
-
-  Future<LyricsResult?> _fetchFromLrcLib({
-    required String trackName,
-    required String artistName,
-    String? albumName,
-    Duration? duration,
-  }) async {
-    final params = <String, String>{
-      'track_name': trackName,
-      'artist_name': artistName,
-    };
-    if (albumName != null) params['album_name'] = albumName;
-    if (duration != null) params['duration'] = duration.inSeconds.toString();
-
-    final uri = Uri.parse('$_lrcLibBase/get').replace(queryParameters: params);
-    final response = await http.get(uri, headers: {
-      'User-Agent': 'Flipside/1.0 (https://github.com/xeljazwix/Flipside)',
-    });
-
-    if (response.statusCode != 200) return null;
-
-    final data = jsonDecode(response.body);
-    if (data is! Map) return null;
-
-    final syncedLyrics = data['syncedLyrics'] as String?;
-    final plainLyrics = data['plainLyrics'] as String?;
-
-    if (syncedLyrics != null && syncedLyrics.isNotEmpty) {
-      return LyricsResult(
-        plainLyrics: plainLyrics,
-        syncedLines: parseLrc(syncedLyrics),
-        source: 'LRCLib',
-      );
-    }
-
-    if (plainLyrics != null && plainLyrics.isNotEmpty) {
-      return LyricsResult(
-        plainLyrics: plainLyrics,
-        syncedLines: null,
-        source: 'LRCLib',
-      );
-    }
-
+    if (found is List && found.isNotEmpty && found.first is Map) return lrcLibResult(found.first as Map);
     return null;
   }
 
-  Future<LyricsResult?> _searchLrcLib({
-    required String trackName,
-    required String artistName,
-  }) async {
-    final uri = Uri.parse('$_lrcLibBase/search').replace(queryParameters: {
-      'q': '$artistName $trackName',
-    });
-
-    final response = await http.get(uri, headers: {
-      'User-Agent': 'Flipside/1.0 (https://github.com/xeljazwix/Flipside)',
-    });
-
-    if (response.statusCode != 200) return null;
-
-    final data = jsonDecode(response.body);
-    if (data is! List || data.isEmpty) return null;
-
-    final best = data.first;
-    final syncedLyrics = best['syncedLyrics'] as String?;
-    final plainLyrics = best['plainLyrics'] as String?;
-
-    if (syncedLyrics != null && syncedLyrics.isNotEmpty) {
-      return LyricsResult(
-        plainLyrics: plainLyrics,
-        syncedLines: parseLrc(syncedLyrics),
-        source: 'LRCLib',
-      );
+  Future<Object?> _lrcLibGet(Uri uri) async {
+    try {
+      final r = await http.get(uri, headers: _lrcLibHeaders).timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200) return null;
+      return jsonDecode(utf8.decode(r.bodyBytes));
+    } catch (e) {
+      debugPrint('[LyricsService] LRCLib: $e');
+      return null;
     }
+  }
 
-    if (plainLyrics != null && plainLyrics.isNotEmpty) {
-      return LyricsResult(
-        plainLyrics: plainLyrics,
-        syncedLines: null,
-        source: 'LRCLib',
-      );
-    }
-
-    return null;
+  /// An LRCLib record: its word-timed `lyricsfile` when it has one, else its
+  /// LRC lines, else its plain text.
+  @visibleForTesting
+  static LyricsResult? lrcLibResult(Map data) {
+    final plain = data['plainLyrics'] as String?;
+    final file = data['lyricsfile'];
+    final words = file is String && data['hasWordSync'] == true ? LyricsSources.parseLyricsfile(file) : null;
+    final synced = data['syncedLyrics'] as String?;
+    final lines = words ?? (synced != null && synced.isNotEmpty ? parseLrc(synced) : null);
+    if ((lines == null || lines.isEmpty) && (plain == null || plain.isEmpty)) return null;
+    return LyricsResult(
+      plainLyrics: plain,
+      syncedLines: lines == null || lines.isEmpty ? null : lines,
+      source: LyricsSource.lrcLib.label,
+    );
   }
 
   /// An empty line marks where the line before it ends (an instrumental

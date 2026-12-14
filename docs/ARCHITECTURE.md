@@ -203,10 +203,18 @@ crossfade.
 ### Lyrics
 
 `core/api/lyrics_service.dart` and `core/player/lyrics_provider.dart`.
-Sources in order: Apple Music TTML through a third-party proxy (word synced
-for many songs, `apple_lyrics.dart`), then LRCLib, then YouTube. Apple
-lyrics get a few seconds' head start; if they arrive later they replace the
-lyrics already shown. `LyricTimeline` builds the rows, including the breaks
+Every source is asked at once (`LyricsService.fetchAll`). In order of
+quality (`LyricsSource`): Apple Music TTML through a third-party proxy
+(`apple_lyrics.dart`), then the community services LyricsPlus, lrc.red,
+Unison and LRCMux (`lyrics_sources.dart`), then LRCLib (its word-timed
+`lyricsfile` when it has one). YouTube Music's plain text is used only when
+none of them has the song. Results sort by timing first (word by word, then
+synced lines, then plain text) and by source second, so LRCLib's synced
+lines beat a better source's plain text. A word-timed result shows at once;
+otherwise the best one found after a few seconds shows, and a better result
+that arrives later replaces it. The pill over the lyrics names the source, and tapping it
+lists every source that found the song so the listener can pick one
+(`features/player/widgets/lyrics_source_sheet.dart`). `LyricTimeline` builds the rows, including the breaks
 shown during long instrumental parts. `SyncedLyricLine`
 (`features/player/widgets/`) paints each line and its word-by-word sweep.
 

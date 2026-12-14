@@ -202,12 +202,12 @@ class AppleLyrics {
   /// [LyricLine.background], without their surrounding parentheses;
   /// translations and romanizations are left out. Null when the document
   /// has no lyrics.
-  @visibleForTesting
+  /// Also used for the other TTML sources (lrc.red, Unison).
   static LyricsResult? parseTtml(String ttml) {
     final bodyAt = ttml.indexOf('<body');
     if (bodyAt < 0) return null;
     final body = ttml.substring(bodyAt);
-    final timing = RegExp(r'itunes:timing="(\w+)"').firstMatch(ttml)?.group(1)?.toLowerCase();
+    final timing = RegExp(r'(?:itunes|lrc):timing="(\w+)"').firstMatch(ttml)?.group(1)?.toLowerCase();
 
     final lines = <LyricLine>[];
     final plain = <String>[];

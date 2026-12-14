@@ -2,7 +2,7 @@ name: flipside
 description: "Flipside, a YouTube Music client for Android with a neumorphic design."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2002
 
 environment:
   sdk: ^3.10.3

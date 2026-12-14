@@ -38,9 +38,11 @@ Uninstalling Flipside removes all of it.
 - **Firecrawl:** only if you add a web search key; Sonar's search queries.
 - **Shazam:** only while the recognition screen is listening. A short audio
   fingerprint is sent, not the recording.
-- **Lyrics, artwork and lookups:** song titles and artists go to LRCLib,
-  Apple's iTunes Search API, a third-party Apple lyrics proxy, Wikipedia,
-  Deezer and Google News. These requests carry no account information.
+- **Lyrics, artwork and lookups:** song titles, artists, album names,
+  lengths, ISRCs and YouTube video ids go to LRCLib, Apple's iTunes Search
+  API, a third-party Apple lyrics proxy, the community lyrics services
+  LyricsPlus, lrc.red, Unison and LRCMux, and (titles only) Wikipedia, Deezer
+  and Google News. These requests carry no account information.
 - **GitHub:** the update check and the contributors list read GitHub's public
   API. No account information is sent.
 

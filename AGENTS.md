@@ -37,6 +37,7 @@ Live tests hit real services and are skipped unless `LIVE` is set:
 ```bash
 flutter test test/live_api_test.dart --dart-define=LIVE=true       # InnerTube parsing
 flutter test test/live_artwork_test.dart --dart-define=LIVE=true   # Apple motion artwork
+flutter test test/live_lyrics_test.dart --dart-define=LIVE=true    # every lyrics source
 flutter test test/live_sonar_test.dart --dart-define=LIVE=true     # Sonar lookups (news, Deezer, Wikipedia)
 flutter test test/live_shazam_test.dart --dart-define=LIVE=true --dart-define=CLIP=<clip.raw> --dart-define=TITLE=<title>
 ```

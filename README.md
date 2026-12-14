@@ -129,6 +129,7 @@ artwork, and five player styles.
 
 ### 🎤 Lyrics
 - **Word-by-word** synced lyrics where available, with background vocals
+- Six lyrics sources asked at once; the best one shows, and a tap on the source lists the others to pick from
 - Line-synced lyrics as a fallback
 - Breaks between verses with a progress note
 - Lines that rise, swell on held notes and flow like a wave

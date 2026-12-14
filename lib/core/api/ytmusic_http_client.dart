@@ -87,9 +87,19 @@ class YTMHttpClient {
   static const String _hl = 'en';
 
   static String get _gl {
+    if (_regionRefused) return 'US';
+    return _deviceRegion;
+  }
+
+  static String get _deviceRegion {
     final cc = PlatformDispatcher.instance.locale.countryCode;
     return (cc != null && cc.length == 2) ? cc.toUpperCase() : 'US';
   }
+
+  /// Set when YouTube Music answers 400 for the device's region (countries
+  /// where it is not offered, such as Myanmar, refuse every request). The
+  /// rest of the session then asks as the US.
+  static bool _regionRefused = false;
 
   /// Item-type labels that appear as the first subtitle run of cards.
   static const _itemTypeLabels = {
@@ -208,6 +218,12 @@ class YTMHttpClient {
         onSessionExpired?.call();
         throw YTRequestException(YTErrorKind.unauthorized, path,
             statusCode: status);
+      }
+      if (status == 400 && !_regionRefused && _deviceRegion != 'US') {
+        _regionRefused = true;
+        debugPrint('[YTMHttp] region $_deviceRegion refused, using US');
+        return postOrThrow(endpoint, body,
+            clientName: clientName, clientVersion: clientVersion);
       }
       throw YTRequestException(YTErrorKind.http, path, statusCode: status);
     }

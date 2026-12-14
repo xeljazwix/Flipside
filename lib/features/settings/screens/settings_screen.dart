@@ -1042,7 +1042,7 @@ class SettingsScreen extends ConsumerWidget {
                   const FlipsideLogo(markSize: 40),
                   const SizedBox(height: 10),
                   Text(
-                      'v${ref.watch(appInfoProvider).valueOrNull?.version ?? '1.0.0'} · YouTube Music, softly',
+                      'v${ref.watch(appInfoProvider).valueOrNull?.version ?? '1.0.1'} · YouTube Music, softly',
                       style: NeuTheme.caption(context, size: 12)),
                 ],
               ),

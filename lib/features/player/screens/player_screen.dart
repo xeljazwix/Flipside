@@ -33,6 +33,7 @@ import '../../settings/providers/settings_provider.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/synced_lyric_line.dart';
 import '../widgets/lyric_gap.dart';
+import '../widgets/lyrics_source_sheet.dart';
 import '../../../core/api/lyrics_service.dart';
 
 part 'player_layouts.dart';
@@ -1658,6 +1659,18 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
       child: child,
     );
 
+    // Where the lyrics come from; tapping it lists the other sources.
+    Widget withSource(Widget child) => Stack(
+          children: [
+            Positioned.fill(child: child),
+            Positioned(
+              top: widget.stage ? 56 : 8,
+              right: 16,
+              child: const LyricsSourcePill(),
+            ),
+          ],
+        );
+
     if (lyrics.isLoading) {
       return Center(
         child: CircularProgressIndicator(color: NeuTheme.accentColor(context), strokeWidth: 2),
@@ -1761,7 +1774,7 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
         },
       );
 
-      return dimmed(
+      return withSource(dimmed(
         Stack(
           children: [
             Positioned.fill(
@@ -1814,10 +1827,10 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
             ),
           ],
         ),
-      );
+      ));
     }
 
-    return dimmed(
+    return withSource(dimmed(
       mask(
         SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(28, 50, 28, 120),
@@ -1832,7 +1845,7 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

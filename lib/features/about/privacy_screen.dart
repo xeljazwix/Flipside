@@ -38,7 +38,7 @@ const _points = [
   (
     Icons.public_rounded,
     'Lookups',
-    'Lyrics, artwork, updates and contributors are fetched from LRCLib, Apple, '
+    'Lyrics, artwork, updates and contributors are fetched from LRCLib, Apple, community lyrics services, '
         'GitHub and similar services. They see an ordinary request, not who you are.'
   ),
 ];
