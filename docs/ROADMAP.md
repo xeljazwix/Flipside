@@ -83,12 +83,10 @@ Settings > About > Send feedback.
    key covers both.
 4. **Lyrics share card.** A styled image of a lyric line to share.
 5. **Last.fm and ListenBrainz scrobbling.**
-6. **Android Auto.** Possible through `audio_service`; needs a browsable media
-   tree (home shelves, library, playlists).
-7. **Diagnostics page.** Which stream source works, how fast, how often it
+6. **Diagnostics page.** Which stream source works, how fast, how often it
    fails. Useful because stream extraction breaks when YouTube changes.
-8. **Sonar phase 4.** Orb polish and voice input; Spotify search as a tool.
-9. **Library backup.** Downloads and local data next to the settings backup,
+7. **Sonar phase 4.** Orb polish and voice input; Spotify search as a tool.
+8. **Library backup.** Downloads and local data next to the settings backup,
    with optional automatic backups.
 
 ## Later, or not planned

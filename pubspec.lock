@@ -241,6 +241,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
+  flipside_car:
+    dependency: "direct main"
+    description:
+      path: "packages/flipside_car"
+      relative: true
+    source: path
+    version: "1.0.0"
   flutter:
     dependency: "direct main"
     description: flutter

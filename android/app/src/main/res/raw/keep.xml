@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The notification icons are looked up by name at runtime (audio_service),
-     so release resource shrinking must not remove them. -->
+<!-- The notification icons and the Android Auto tab icons are looked up by
+     name at runtime (audio_service, android.resource:// URIs), so release
+     resource shrinking must not remove them. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_noti_*,@drawable/ic_stat_*,@drawable/audio_service_*" />
+    tools:keep="@drawable/ic_noti_*,@drawable/ic_stat_*,@drawable/audio_service_*,@drawable/ic_auto_*" />

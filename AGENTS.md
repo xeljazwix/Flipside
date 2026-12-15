@@ -47,6 +47,25 @@ The Shazam test takes a 16 kHz mono s16le clip, for example made with ffmpeg.
 Release builds drop `debugPrint`, so `adb logcat` only shows crashes
 (`FATAL EXCEPTION`, `E/flutter`).
 
+### Testing Android Auto
+
+Android Auto draws its own screens from the browse tree the app returns
+(`lib/core/car/`), so it cannot be checked with a widget test. Use Google's
+Desktop Head Unit (Android SDK package `extras;google;auto`):
+
+1. On the phone, open Android Auto's settings, tap *Version* ten times to
+   unlock developer settings, and turn on *Unknown sources* (sideloaded
+   apps only show in the car with it).
+2. From Android Auto's menu, choose *Start head unit server*.
+3. `adb forward tcp:5277 tcp:5277`, then run `desktop-head-unit.exe` from
+   the SDK's `extras/google/auto` folder.
+
+Android Auto caches menus and the player's button icons. After installing
+a new build, restart Android Auto on the phone
+(`adb shell am force-stop com.google.android.projection.gearhead`), start
+the head unit server again and reconnect, or you may see the old build's
+menus and icons.
+
 ## Checks before a pull request
 
 1. `flutter analyze`: no errors, and no new warnings or infos. The repo is

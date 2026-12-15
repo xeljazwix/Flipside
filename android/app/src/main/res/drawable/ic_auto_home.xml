@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the Material rounded icon "home" used in the app, for Android Auto. -->
+<!-- Large intrinsic size: Android Auto draws resource icons at this size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp" android:height="128dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M9.984375 18.984375V14.015625H14.015625V18.984375C14.015625 19.546875 14.4375 20.015625 15.0 20.015625H18.0C18.5625 20.015625 18.984375 19.546875 18.984375 18.984375V12.0H20.71875C21.140625 12.0 21.375 11.4375 21.046875 11.109375L12.65625 3.609375C12.28125 3.28125 11.71875 3.28125 11.34375 3.609375L2.953125 11.109375C2.625 11.4375 2.859375 12.0 3.28125 12.0H5.015625V18.984375C5.015625 19.546875 5.4375 20.015625 6.0 20.015625H9.0C9.5625 20.015625 9.984375 19.546875 9.984375 18.984375Z"/>
+</vector>

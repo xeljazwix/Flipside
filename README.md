@@ -112,6 +112,10 @@ artwork, and five player styles.
   feed, played through their YouTube Music match
 - Audio up to **320 kbps**, offline downloads and a play cache
 - Crossfade, gapless playback and a reorderable queue
+- See where music is playing (phone, Bluetooth device, Android Auto) and
+  switch outputs from the player
+- **Android Auto**: Home, Library, Liked and History in the car, with
+  search, voice, the queue and a like button
 
 </td>
 <td width="50%" valign="top">
@@ -135,6 +139,7 @@ artwork, and five player styles.
 - Line-synced lyrics as a fallback
 - Breaks between verses with a progress note
 - Lines that rise, swell on held notes and flow like a wave
+- Words start light and turn bold as they are sung
 
 </td>
 <td valign="top">
@@ -201,6 +206,9 @@ artwork, and five player styles.
 2. Open it on your phone and allow installing from your browser or file
    manager when Android asks.
 3. Flipside checks for new versions on its own (Settings > About > Updates).
+4. For Android Auto: Flipside is not on the Play Store, so Android Auto only
+   lists it after you turn on its developer settings (tap *Version* in
+   Android Auto's settings ten times) and enable *Unknown sources* there.
 
 Android 9 or newer is recommended; the sound effects need it.
 

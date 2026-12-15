@@ -123,8 +123,23 @@
                  android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
+                <!-- Lets Android Auto browse and play Flipside's music. -->
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Android Auto: Flipside is a media app; its car notification icon;
+             artwork for the car's browse screens (see CarArtProvider). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="com.google.android.gms.car.notification.SmallIcon"
+            android:resource="@drawable/ic_stat_flipside" />
+        <provider
+            android:name=".CarArtProvider"
+            android:authorities="${applicationId}.carart"
+            android:exported="true" />
 
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
                   android:exported="true">

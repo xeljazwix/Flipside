@@ -51,6 +51,14 @@ kotlin.incremental=false
 The first build after a Gradle, AGP or Kotlin change rebuilds every plugin
 and can take several minutes.
 
+### Local plugin
+
+`packages/flipside_car` is a small plugin inside the repository. It tells
+the app when Android Auto is connected, and it is a plugin (not code in
+`MainActivity`) because Android Auto can start the app without its screen,
+when only plugins are loaded. `flutter pub get` picks it up; nothing else is
+needed. To test Android Auto, see *Testing Android Auto* in `AGENTS.md`.
+
 ## Release signing
 
 Contributors don't need a key: without `android/key.properties`, release builds

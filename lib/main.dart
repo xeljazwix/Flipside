@@ -8,7 +8,10 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_provider.dart';
 import 'core/theme/neumorphic_theme.dart';
 import 'core/api/youtube_music_service.dart';
+import 'core/car/car_browser.dart';
+import 'core/car/car_ids.dart';
 import 'core/player/audio_handler.dart';
+import 'core/player/player_provider.dart';
 import 'core/ui/screen_shape.dart';
 import 'core/ui/widgets/launch_intro.dart';
 import 'core/debug/app_log.dart';
@@ -53,6 +56,9 @@ void main() async {
         // and kills the app as "not responding" a few seconds later. While
         // the app is running its buttons still work through the session.
         androidResumeOnClick: false,
+        // Android Auto: albums, playlists and artists as cards, songs as
+        // rows, and the search button.
+        androidBrowsableRootExtras: CarStyle.root,
       ),
     );
   } catch (e) {
@@ -63,7 +69,17 @@ void main() async {
   // splash is still showing.
   LaunchIntro.boot = await LaunchBoot.load();
 
-  runApp(const ProviderScope(child: FlipsideApp()));
+  // One provider container for the app and for Android Auto, which can
+  // start Flipside with no screen at all.
+  final container = ProviderContainer();
+  final handler = flipsideAudioHandler;
+  if (handler != null) handler.car = CarBrowser(container);
+
+  runApp(UncontrolledProviderScope(container: container, child: const FlipsideApp()));
+
+  // The player answers the car's and the notification's buttons even before
+  // (or without) the first screen.
+  if (handler != null) container.read(playerProvider.notifier).attachAudioHandler(handler);
 
   // The screen's corner radius, once the window is attached (liquid glass
   // top bars follow it).

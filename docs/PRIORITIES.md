@@ -34,6 +34,6 @@ stretching a phone layout.
 
 New features and platforms come last, when they won't pile onto unfinished
 work. A feature is worth building when it fits a music player and stays
-optional. New platforms (Android Auto, Wear OS, Android TV, desktop and iOS)
-each need their own layout and audio handling, so they should only start
+optional. Android Auto is in place. Other new platforms (Wear OS, Android
+TV, desktop and iOS) each need their own layout and audio handling, so they should only start
 once the Android app is stable.

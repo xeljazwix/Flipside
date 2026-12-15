@@ -200,6 +200,47 @@ crossfade.
 - After ten minutes paused in the background the app saves the queue and
   shuts down to release its wake lock. The queue comes back on next launch.
 
+### Audio output
+
+The player's button row shows where music is playing (the phone, a
+Bluetooth device by name, wired or USB audio, HDMI, or Android Auto).
+`AudioOutput.kt` streams the output on `com.flipside/output` whenever a
+device connects or disconnects and opens Android's output picker;
+`core/player/audio_output.dart` parses it. Tapping the pill opens a sheet
+with the current output, the other connected ones, and shortcuts to the
+output picker, Bluetooth settings, the equalizer and audio settings.
+
+### Android Auto
+
+`core/car/`. Android Auto draws its own screens from a browse tree the app
+returns, so the app shapes it rather than drawing it. `CarBrowser` builds
+the tree (Home's shelves under their titles, following the Home source
+setting; Library and Liked split into a YouTube Music and a Spotify tile,
+each with its own liked songs, playlists, albums and artists; History), answers the car's search and voice
+requests, and plays what was picked with its list as the queue. Media ids
+and the Android Auto style keys are in `car_ids.dart`. The audio handler
+forwards `getChildren`, `search`, `playFromMediaId` and `playFromSearch`
+to it, and sends the queue (100 songs around the current one) for the
+car's queue screen.
+
+The car can start Flipside with no screen, so `main` creates one provider
+container for the app and the car and attaches the player to the audio
+handler right away. The car only loads pictures from content:// URIs:
+`CarArtProvider` (Kotlin) downloads covers from the catalogues' image hosts
+into a 60 MB cache and serves them, asking each host for its largest
+size (up to 720 px) and falling back to the original address. Tab and folder icons are vector
+drawables (`res/drawable/ic_auto_*`) made from the app's rounded icons, given to the car as
+resource URIs so Android Auto draws them as vectors. While a car is
+connected (the local plugin `packages/flipside_car` follows
+androidx.car.app's `CarConnection`, and loads even when the app starts
+without its screen), the player's side buttons are Like and Shuffle.
+Lists are cached for five minutes and kept short.
+
+To test without a car, use Google's Desktop Head Unit (SDK package
+`extras;google;auto`) with Android Auto's developer settings: *Unknown
+sources* on and *Start head unit server*, then `adb forward tcp:5277
+tcp:5277` and run `desktop-head-unit.exe`.
+
 ### Lyrics
 
 `core/api/lyrics_service.dart` and `core/player/lyrics_provider.dart`.
@@ -216,7 +257,11 @@ that arrives later replaces it. The pill over the lyrics names the source, and t
 lists every source that found the song so the listener can pick one
 (`features/player/widgets/lyrics_source_sheet.dart`). `LyricTimeline` builds the rows, including the breaks
 shown during long instrumental parts. `SyncedLyricLine`
-(`features/player/widgets/`) paints each line and its word-by-word sweep.
+(`features/player/widgets/`) paints each line and its word-by-word sweep. With
+*Words thicken as sung* on, word-by-word lines are laid out at a middle
+weight and each word is drawn at its own weight (Inter is a variable font):
+light until sung, bold once sung, centred in its slot so the line never
+reflows.
 
 ### Motion artwork
 

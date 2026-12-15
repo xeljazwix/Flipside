@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show exit;
+
+import 'package:flipside_car/flipside_car.dart';
+
+import 'audio_output.dart';
 import 'dart:math' as math;
 
 import 'package:audio_session/audio_session.dart';
@@ -215,8 +219,20 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     handler.callbacks.onSeekStep = seekStep;
     handler.callbacks.onClose = _closeFromNotification;
     handler.callbacks.onTaskRemoved = _onTaskRemoved;
+    handler.callbacks.onSkipToQueueItem = (i) => skipToQueueItem(i);
+    FlipsideCar.listen((connected) {
+      if (_carConnected == connected) return;
+      _carConnected = connected;
+      _ref.read(carConnectedProvider.notifier).state = connected;
+      _updateAudioHandler();
+    });
     _updateAudioHandler();
   }
+
+  /// Android Auto is connected: the car always gets Like and Shuffle as its
+  /// side buttons (Close would end the app from the car), whatever the
+  /// notification is set to.
+  bool _carConnected = false;
 
   bool get _currentLiked {
     final t = state.currentTrack;
@@ -243,6 +259,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
     final pb = _pb;
     handler.setMediaItem(state.currentTrack, duration: state.duration);
+    handler.setQueue(state.queue, state.queueIndex);
     handler.setPlaybackState(
       isPlaying: state.isPlaying,
       position: state.position,
@@ -253,8 +270,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       liked: _currentLiked,
       shuffle: state.isShuffle,
       repeat: state.repeatMode.name,
-      left: pb.notiLeft,
-      right: pb.notiRight,
+      queueIndex: state.queueIndex < 0 ? null : state.queueIndex,
+      left: _carConnected ? NotiButton.like : pb.notiLeft,
+      right: _carConnected ? NotiButton.shuffle : pb.notiRight,
     );
   }
 

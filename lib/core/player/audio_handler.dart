@@ -1,5 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import '../car/car_browser.dart';
+import '../car/car_ids.dart';
 import '../models/music_models.dart';
 import 'playback_settings.dart';
 
@@ -17,6 +19,7 @@ class AudioHandlerCallbacks {
   /// Rewind (false) or forward (true) by the seek step setting.
   void Function(bool forward)? onSeekStep;
   VoidCallback? onClose;
+  void Function(int index)? onSkipToQueueItem;
 
   VoidCallback? onTaskRemoved;
 }
@@ -24,6 +27,10 @@ class AudioHandlerCallbacks {
 class FlipsideAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
   final callbacks = AudioHandlerCallbacks();
+
+  /// Android Auto's menus, search and voice requests (set in main).
+  CarBrowser? car;
+  String? _queueKey;
 
   // Last values pushed to the platform. The player calls the setters on
   // every state change; only real changes are forwarded, because each push
@@ -60,6 +67,30 @@ class FlipsideAudioHandler extends BaseAudioHandler
     );
   }
 
+  /// The play queue for Android Auto's queue screen. At most 100 songs
+  /// around the current one are sent; [setPlaybackState] marks the current
+  /// one. Sent again only when the queue itself changes.
+  int _queueOffset = 0;
+
+  void setQueue(List<FlipTrack> tracks, int index) {
+    final from = (index - 20).clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
+    final window = tracks.skip(from).take(100).toList();
+    final key = '${identityHashCode(tracks)}|${tracks.length}|$from';
+    if (key == _queueKey) return;
+    _queueKey = key;
+    _queueOffset = from;
+    queue.add([
+      for (final (i, t) in window.indexed)
+        MediaItem(
+          id: CarQueueSong.id(from + i),
+          title: t.title,
+          artist: t.artistName,
+          duration: t.duration,
+          artUri: carCoverArt(t.thumbnailUrl),
+        ),
+    ]);
+  }
+
   /// Nothing loaded (closed or stopped): an idle state lets audio_service
   /// drop the foreground service and its notification.
   void setIdle() {
@@ -82,6 +113,7 @@ class FlipsideAudioHandler extends BaseAudioHandler
     required bool canSkipPrevious,
     bool liked = false,
     bool shuffle = false,
+    int? queueIndex,
     String repeat = 'off',
     NotiButton left = NotiButton.like,
     NotiButton right = NotiButton.shuffle,
@@ -89,7 +121,7 @@ class FlipsideAudioHandler extends BaseAudioHandler
     // Android extrapolates the notification's progress from the last
     // position and the playing flag, so position only needs re-sending when
     // it drifts from that extrapolation (a seek, a stall, a new track).
-    final key = '$isPlaying|$isBuffering|$canSkipNext|$canSkipPrevious|$liked|$shuffle|'
+    final key = '$isPlaying|$isBuffering|$canSkipNext|$canSkipPrevious|$liked|$shuffle|$queueIndex|'
         '$repeat|${left.index}|${right.index}';
     final now = DateTime.now();
     final expected = _lastPlaying
@@ -177,6 +209,7 @@ class FlipsideAudioHandler extends BaseAudioHandler
         updatePosition: position,
         bufferedPosition: position,
         speed: 1.0,
+        queueIndex: queueIndex == null ? null : queueIndex - _queueOffset,
       ),
     );
   }
@@ -239,6 +272,28 @@ class FlipsideAudioHandler extends BaseAudioHandler
   Future<void> stop() async {
     callbacks.onClose?.call();
   }
+
+  @override
+  Future<void> skipToQueueItem(int index) async {
+    // Queue screen rows count from the start of the sent window.
+    callbacks.onSkipToQueueItem?.call(index + _queueOffset);
+  }
+
+  @override
+  Future<List<MediaItem>> getChildren(String parentMediaId, [Map<String, dynamic>? options]) async =>
+      await car?.children(parentMediaId) ?? const [];
+
+  @override
+  Future<List<MediaItem>> search(String query, [Map<String, dynamic>? extras]) async =>
+      await car?.search(query) ?? const [];
+
+  @override
+  Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async =>
+      car?.play(mediaId);
+
+  @override
+  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) async =>
+      car?.playFromSearch(query);
 
   @override
   Future<void> onTaskRemoved() async {

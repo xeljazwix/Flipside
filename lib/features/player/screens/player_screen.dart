@@ -30,6 +30,7 @@ import '../../../core/ui/widgets/neu_button.dart';
 import '../../../core/ui/widgets/neu_container.dart';
 import '../../../core/ui/widgets/neu_icon_button.dart';
 import '../../settings/providers/settings_provider.dart';
+import '../widgets/audio_output_sheet.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/synced_lyric_line.dart';
 import '../widgets/lyric_gap.dart';
@@ -346,8 +347,10 @@ class _ActionsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final track = kit.track;
+    // Panes on the left, the output in the middle (it takes the space the
+    // buttons leave, so a long device name never crowds them), track
+    // actions on the right.
     final row = Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _PaneButton(
           icon: primary == _Pane.lyrics ? Icons.lyrics_outlined : Icons.album_rounded,
@@ -358,6 +361,9 @@ class _ActionsBar extends StatelessWidget {
           icon: Icons.queue_music_rounded,
           active: kit.pane == _Pane.queue,
           onTap: () => kit.toggle(_Pane.queue),
+        ),
+        Expanded(
+          child: Center(child: AudioOutputPill(onNavigate: kit.goTo)),
         ),
         _PaneButton(
           icon: Icons.playlist_add_rounded,
@@ -387,7 +393,7 @@ class _ActionsBar extends StatelessWidget {
         sigma: 0,
         radius: 26,
         opacity: 0.45,
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
         child: row,
       ),
     );
@@ -473,6 +479,9 @@ class _PaneButton extends StatelessWidget {
         HapticFeedback.selectionClick();
         onTap();
       },
+      // Tight, so the output pill between the buttons has room for a name.
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 46, height: 46),
       icon: AnimatedContainer(
         duration: NeuTheme.animFast,
         padding: const EdgeInsets.all(8),
@@ -1632,7 +1641,7 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
     final fontSize = settings.lyricsFontSizeValue + (widget.stage ? 10 : 4);
     final look = ref.watch(
       appearanceProvider.select(
-        (a) => (align: a.lyricsAlign, dim: a.lyricsDim, glow: a.lyricsGlow),
+        (a) => (align: a.lyricsAlign, dim: a.lyricsDim, glow: a.lyricsGlow, weight: a.lyricsWeight),
       ),
     );
     final textAlign = look.align == LyricsAlign.center ? TextAlign.center : TextAlign.start;
@@ -1734,6 +1743,7 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
                   litColor: litColor,
                   dimColor: onSurface,
                   glowColor: look.glow ? accent : null,
+                  thicken: look.weight,
                 );
             row = Column(
               mainAxisSize: MainAxisSize.min,

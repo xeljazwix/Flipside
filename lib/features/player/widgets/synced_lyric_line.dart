@@ -65,6 +65,10 @@ class SyncedLyricLine extends ConsumerStatefulWidget {
   final Color? dimColor;
   final Color? glowColor;
 
+  /// Words not sung yet are lighter and turn bold as they are sung
+  /// (word-synced lines only).
+  final bool thicken;
+
   const SyncedLyricLine({
     super.key,
     required this.line,
@@ -75,6 +79,7 @@ class SyncedLyricLine extends ConsumerStatefulWidget {
     required this.litColor,
     this.dimColor,
     this.glowColor,
+    this.thicken = false,
   });
 
   LyricLineState get lineState => distance == 0
@@ -82,6 +87,17 @@ class SyncedLyricLine extends ConsumerStatefulWidget {
       : distance < 0
           ? LyricLineState.past
           : LyricLineState.upcoming;
+
+  /// Weights for *Words thicken as sung*: words not sung yet, words sung,
+  /// and the weight the line is laid out at.
+  static const lightWeight = 400.0;
+  static const boldWeight = 900.0;
+  static const slotWeight = 650.0;
+
+  static TextStyle slotStyle(TextStyle s) => s.copyWith(
+        fontWeight: FontWeight.w600,
+        fontVariations: const [FontVariation('wght', slotWeight)],
+      );
 
   /// Shortest time a word takes to light, so fast syllables still sweep.
   static const minWordDuration = Duration(milliseconds: 120);
@@ -237,7 +253,12 @@ class _SyncedLyricLineState extends ConsumerState<SyncedLyricLine>
     final text = widget.line.text.isEmpty ? '♪' : widget.line.text;
     // The painter lays the text out the way [Text] does, so it lands
     // exactly where the (invisible) Text sits.
-    final style = DefaultTextStyle.of(context).style.merge(widget.style);
+    // Thickening lines are laid out at a middle weight: light words sit a
+    // little loose in their slots and bold ones lean into the spaces, so
+    // the line never reflows as weights change.
+    final thick = widget.thicken && widget.line.isWordSynced;
+    final own = thick ? SyncedLyricLine.slotStyle(widget.style) : widget.style;
+    final style = DefaultTextStyle.of(context).style.merge(own);
     final center = widget.textAlign == TextAlign.center;
     final target = SyncedLyricLine.depthFor(widget.distance, browsing: widget.browsing);
 
@@ -262,6 +283,8 @@ class _SyncedLyricLineState extends ConsumerState<SyncedLyricLine>
             glowStrength: NeuTheme.isDark(context) ? 0.5 : 0.62,
             lit: _lit,
             pos: _pos,
+            thicken: thick,
+            rest: widget.distance < 0 ? 1 : 0,
           ),
           child: child,
         );
@@ -286,7 +309,7 @@ class _SyncedLyricLineState extends ConsumerState<SyncedLyricLine>
         child: Text(
           text,
           textAlign: widget.textAlign,
-          style: widget.style.copyWith(color: const Color(0x00000000)),
+          style: own.copyWith(color: const Color(0x00000000)),
         ),
       ),
     );
@@ -307,6 +330,11 @@ class _LinePainter extends CustomPainter {
   final double glowStrength;
   final Animation<double> lit;
   final ValueListenable<Duration> pos;
+  final bool thicken;
+
+  /// How sung the words of this line are while it is not the active one:
+  /// 1 for lines already sung (bold), 0 for lines still to come (light).
+  final double rest;
 
   _LinePainter({
     required this.line,
@@ -322,6 +350,8 @@ class _LinePainter extends CustomPainter {
     required this.glowStrength,
     required this.lit,
     required this.pos,
+    this.thicken = false,
+    this.rest = 0,
   }) : super(repaint: Listenable.merge([lit, pos]));
 
   TextPainter? _tp;
@@ -352,12 +382,59 @@ class _LinePainter extends CustomPainter {
     return tp;
   }
 
+  /// Single words at other weights, keyed by start and weight step.
+  final Map<int, TextPainter> _words = {};
+
+  /// Draws characters [from]..[to] at [weight] (Inter is a variable font,
+  /// so it changes smoothly), centred in the slot the line's own layout
+  /// gives them: lighter words are a little narrower, and the line never
+  /// shifts.
+  void _paintWord(Canvas c, TextPainter tp, int from, int to, double weight) {
+    final boxes = tp.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to));
+    if (boxes.length != 1) {
+      tp.paint(c, Offset.zero);
+      return;
+    }
+    final step = (weight / 25).round();
+    if (_words.length > 600) _words.clear();
+    final w = _words[from * 64 + step] ??= TextPainter(
+      text: TextSpan(
+        text: text.substring(from, to),
+        style: style.copyWith(
+          fontWeight: FontWeight.values[((step * 25 / 100).round() - 1).clamp(0, 8)],
+          fontVariations: [FontVariation('wght', step * 25.0)],
+        ),
+      ),
+      textDirection: textDirection,
+      textScaler: textScaler,
+      textHeightBehavior: heightBehavior,
+    )..layout();
+    final b = boxes.single;
+    w.paint(c, Offset(b.left + (b.right - b.left - w.width) / 2, b.top));
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final tp = _layout(size.width);
     final t = lit.value;
     final fontSize = style.fontSize ?? 16;
     final bounds = (Offset.zero & Size(size.width, math.max(size.height, tp.height))).inflate(fontSize);
+
+    // At rest, thickening: each word at its resting weight.
+    if (t <= 0.001 && thicken) {
+      final w = SyncedLyricLine.lightWeight +
+          (SyncedLyricLine.boldWeight - SyncedLyricLine.lightWeight) * rest;
+      canvas.saveLayer(bounds, _dimPaint);
+      for (final s in SyncedLyricLine.spans(line)) {
+        if (s.to <= s.from) continue;
+        canvas.save();
+        canvas.clipPath(_clip(tp, s.from, s.to, fontSize));
+        _paintWord(canvas, tp, s.from, s.to, w);
+        canvas.restore();
+      }
+      canvas.restore();
+      return;
+    }
 
     // At rest: just the unlit text.
     if (t <= 0.001) {
@@ -408,10 +485,22 @@ class _LinePainter extends CustomPainter {
       c.restore();
     }
 
+    // Each word's weight follows how far it is sung, blended with the
+    // line's resting weight while the line fades in or out.
+    void draw(Canvas c, _Piece pc) {
+      if (!thicken || spans.isEmpty) {
+        tp.paint(c, Offset.zero);
+        return;
+      }
+      final level = rest + (pc.progress - rest) * t;
+      _paintWord(c, tp, pc.from, pc.to,
+          SyncedLyricLine.lightWeight + (SyncedLyricLine.boldWeight - SyncedLyricLine.lightWeight) * level);
+    }
+
     // The unlit text.
     canvas.saveLayer(bounds, _dimPaint);
     for (final pc in pieces) {
-      inPiece(canvas, pc, () => tp.paint(canvas, Offset.zero));
+      inPiece(canvas, pc, () => draw(canvas, pc));
     }
     canvas.restore();
 
@@ -421,7 +510,7 @@ class _LinePainter extends CustomPainter {
     c.saveLayer(bounds, Paint());
     for (final pc in pieces) {
       inPiece(c, pc, () {
-        tp.paint(c, Offset.zero);
+        draw(c, pc);
         if (pc.progress < 1) _erase(c, tp, pc.from, pc.to, pc.progress, fontSize);
       });
     }
@@ -479,11 +568,13 @@ class _LinePainter extends CustomPainter {
   Path _clip(TextPainter tp, int from, int to, double fontSize) {
     final path = Path();
     final v = fontSize * 0.4;
+    // Bold words reach a little past their slot into the spaces.
+    final h = thicken ? fontSize * 0.12 : 0.0;
     for (final b in tp.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to))) {
       path.addRect(Rect.fromLTRB(
-        b.left - (from == 0 ? v : 0),
+        b.left - (from == 0 ? v : h),
         b.top,
-        b.right + (to >= text.length ? v : 0),
+        b.right + (to >= text.length ? v : h),
         b.bottom,
       ));
     }

@@ -1,0 +1,19 @@
+name: flipside_car
+description: Tells Flipside when Android Auto is connected. A plugin, so it also works when Android Auto starts the app without its screen.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.3
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.flipside.car
+        pluginClass: FlipsideCarPlugin

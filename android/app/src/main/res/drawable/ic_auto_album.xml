@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the Material rounded icon "album" used in the app, for Android Auto. -->
+<!-- Large intrinsic size: Android Auto draws resource icons at this size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp" android:height="128dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M12.0 2.015625C6.46875 2.015625 2.015625 6.46875 2.015625 12.0C2.015625 17.53125 6.46875 21.984375 12.0 21.984375C17.53125 21.984375 21.984375 17.53125 21.984375 12.0C21.984375 6.46875 17.53125 2.015625 12.0 2.015625ZM12.0 16.5C9.515625 16.5 7.5 14.484375 7.5 12.0C7.5 9.515625 9.515625 7.5 12.0 7.5C14.484375 7.5 16.5 9.515625 16.5 12.0C16.5 14.484375 14.484375 16.5 12.0 16.5ZM12.0 11.015625C11.4375 11.015625 11.015625 11.4375 11.015625 12.0C11.015625 12.5625 11.4375 12.984375 12.0 12.984375C12.5625 12.984375 12.984375 12.5625 12.984375 12.0C12.984375 11.4375 12.5625 11.015625 12.0 11.015625Z"/>
+</vector>

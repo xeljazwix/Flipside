@@ -682,6 +682,13 @@ class SettingsScreen extends ConsumerWidget {
               value: look.lyricsGlow,
               onChanged: (v) => lookN.update((s) => s.copyWith(lyricsGlow: v)),
             ),
+            _ToggleRow(
+              icon: Icons.format_bold_rounded,
+              title: 'Words thicken as sung',
+              subtitle: 'Word-by-word lyrics start light and turn bold as each word is sung',
+              value: look.lyricsWeight,
+              onChanged: (v) => lookN.update((s) => s.copyWith(lyricsWeight: v)),
+            ),
       ]),
       _Group('ASSISTANT', [
             _Block(
@@ -1042,7 +1049,7 @@ class SettingsScreen extends ConsumerWidget {
                   const FlipsideLogo(markSize: 40),
                   const SizedBox(height: 10),
                   Text(
-                      'v${ref.watch(appInfoProvider).valueOrNull?.version ?? '1.0.1'} · YouTube Music, softly',
+                      'v${ref.watch(appInfoProvider).valueOrNull?.version ?? '1.0.2'} · YouTube Music, softly',
                       style: NeuTheme.caption(context, size: 12)),
                 ],
               ),

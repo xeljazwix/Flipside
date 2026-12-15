@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the Material rounded icon "artist" used in the app, for Android Auto. -->
+<!-- Large intrinsic size: Android Auto draws resource icons at this size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp" android:height="128dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M12.0 12.0C14.203125 12.0 15.984375 10.21875 15.984375 8.015625C15.984375 5.8125 14.203125 3.984375 12.0 3.984375C9.796875 3.984375 8.015625 5.8125 8.015625 8.015625C8.015625 10.21875 9.796875 12.0 12.0 12.0ZM12.0 14.015625C9.328125 14.015625 3.984375 15.328125 3.984375 18.0V18.984375C3.984375 19.546875 4.453125 20.015625 5.015625 20.015625H18.984375C19.546875 20.015625 20.015625 19.546875 20.015625 18.984375V18.0C20.015625 15.328125 14.671875 14.015625 12.0 14.015625Z"/>
+</vector>

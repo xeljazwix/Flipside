@@ -124,6 +124,10 @@ class AppearanceSettings {
 
   final bool lyricsGlow;
 
+  /// Word-synced lyrics: words not sung yet are lighter and turn bold as
+  /// they are sung.
+  final bool lyricsWeight;
+
   const AppearanceSettings({
     this.accentMode = AccentMode.dynamic,
     this.fixedAccent = const Color(0xFF8C8EFF),
@@ -152,6 +156,7 @@ class AppearanceSettings {
     this.lyricsAlign = LyricsAlign.left,
     this.lyricsDim = 0,
     this.lyricsGlow = true,
+    this.lyricsWeight = true,
   });
 
   AppearanceSettings copyWith({
@@ -182,6 +187,7 @@ class AppearanceSettings {
     LyricsAlign? lyricsAlign,
     double? lyricsDim,
     bool? lyricsGlow,
+    bool? lyricsWeight,
   }) =>
       AppearanceSettings(
         accentMode: accentMode ?? this.accentMode,
@@ -211,6 +217,7 @@ class AppearanceSettings {
         lyricsAlign: lyricsAlign ?? this.lyricsAlign,
         lyricsDim: lyricsDim ?? this.lyricsDim,
         lyricsGlow: lyricsGlow ?? this.lyricsGlow,
+        lyricsWeight: lyricsWeight ?? this.lyricsWeight,
       );
 }
 
@@ -272,6 +279,7 @@ class AppearanceNotifier extends StateNotifier<AppearanceSettings> {
           .clamp(0, LyricsAlign.values.length - 1)],
       lyricsDim: (prefs.getDouble('${_p}lyricsDim') ?? 0).clamp(0.0, 0.8),
       lyricsGlow: prefs.getBool('${_p}lyricsGlow') ?? true,
+      lyricsWeight: prefs.getBool('${_p}lyricsWeight') ?? true,
     );
     if (mounted) state = s;
   }
@@ -305,6 +313,7 @@ class AppearanceNotifier extends StateNotifier<AppearanceSettings> {
     await prefs.setInt('${_p}lyricsAlign', state.lyricsAlign.index);
     await prefs.setDouble('${_p}lyricsDim', state.lyricsDim);
     await prefs.setBool('${_p}lyricsGlow', state.lyricsGlow);
+    await prefs.setBool('${_p}lyricsWeight', state.lyricsWeight);
   }
 
   void update(AppearanceSettings Function(AppearanceSettings) change) {
