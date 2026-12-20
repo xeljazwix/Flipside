@@ -101,6 +101,12 @@ class GlobalPlayerOverlay extends ConsumerStatefulWidget {
   ConsumerState<GlobalPlayerOverlay> createState() => _GlobalPlayerOverlayState();
 }
 
+/// True while the full player is open all the way. Its background is
+/// opaque then, so the page and the chrome under it are not drawn at all:
+/// otherwise every frame of the motion artwork composited them again,
+/// glass blurs included, which dropped frames on 120 Hz screens.
+final playerCovers = ValueNotifier<bool>(false);
+
 class _GlobalPlayerOverlayState extends ConsumerState<GlobalPlayerOverlay> with TickerProviderStateMixin {
   late final AnimationController _expand = AnimationController(
     vsync: this,
@@ -197,6 +203,7 @@ class _GlobalPlayerOverlayState extends ConsumerState<GlobalPlayerOverlay> with 
     _sonar.value = ref.read(sonarSettingsProvider).showTab ? 1 : 0;
     _compact.value = _slimPage ? 1 : 0;
     _shapeTicks.addListener(_publishClearance);
+    _expand.addListener(_syncCovers);
     navCompact.value = false;
     navCompact.addListener(_onCompactChanged);
     _expand.addStatusListener((s) {
@@ -217,6 +224,8 @@ class _GlobalPlayerOverlayState extends ConsumerState<GlobalPlayerOverlay> with 
 
   @override
   void dispose() {
+    _expand.removeListener(_syncCovers);
+    playerCovers.value = false;
     navCompact.removeListener(_onCompactChanged);
     _shapeTicks.removeListener(_publishClearance);
     _sonar.dispose();
@@ -443,6 +452,23 @@ class _GlobalPlayerOverlayState extends ConsumerState<GlobalPlayerOverlay> with 
   /// The player's own background fades in over the first half of opening,
   /// on top of a fill that looks like the mini player it grows out of, so
   /// the color never jumps.
+  /// Everything under the player is hidden once it is all the way open
+  /// (its background is fully revealed from halfway).
+  void _syncCovers() {
+    final covers = _expand.value >= 1;
+    if (playerCovers.value != covers) playerCovers.value = covers;
+  }
+
+  /// [path] plus a one-pixel dot in the top-left and bottom-right screen
+  /// corners (hidden by the display's rounded corners), so its bounds span
+  /// the whole screen. Liquid glass draws in coordinates that start at the
+  /// corner of the clip around it: with the bare window as the clip, the
+  /// glass on the player's buttons slid away from them while the window
+  /// shrank.
+  static Path _screenSpan(Path path, Size screen) => Path.from(path)
+    ..addRect(const Rect.fromLTWH(0, 0, 1, 1))
+    ..addRect(Rect.fromLTWH(screen.width - 1, screen.height - 1, 1, 1));
+
   late final Animation<double> _backdropReveal = CurvedAnimation(
     parent: _expand,
     curve: const Interval(0.0, 0.5, curve: Curves.easeOut),
@@ -574,6 +600,7 @@ class _GlobalPlayerOverlayState extends ConsumerState<GlobalPlayerOverlay> with 
     final style = ref.watch(appearanceProvider.select((a) => a.miniPlayerStyle));
     final glass = ref.watch(appearanceProvider.select((a) => a.glassChrome));
     final liquid = ref.watch(liquidTargetProvider(LiquidTarget.navigation));
+    final liquidControls = ref.watch(liquidTargetProvider(LiquidTarget.playerControls));
     final artChrome = ref.watch(appearanceProvider.select((a) => a.chromeArtwork));
     final artUrl = artChrome ? ref.watch(playerProvider.select((s) => s.currentTrack?.thumbnailUrl)) : null;
     _style = style;
@@ -694,141 +721,152 @@ class _GlobalPlayerOverlayState extends ConsumerState<GlobalPlayerOverlay> with 
       onBackButtonPressed: _onBack,
       child: Stack(
         children: [
-          // Shadows (and, without glass, the neumorphic body).
+          // The chrome, not drawn while the open player covers it.
           Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: ChromeShadowPainter(
-                    repaint: _shapeTicks,
-                    shape: _chromePath,
-                    glass: glass,
-                    dark: dark,
-                    base: base,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: playerCovers,
+              builder: (context, covers, chrome) => Offstage(offstage: covers, child: chrome),
+              child: Stack(
+                children: [
+                // Shadows (and, without glass, the neumorphic body).
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: ChromeShadowPainter(
+                          repaint: _shapeTicks,
+                          shape: _chromePath,
+                          glass: glass,
+                          dark: dark,
+                          base: base,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
-          // Liquid glass body: the nav pill and mini player as liquid glass
-          // in one layer, so they melt into each other where they meet. With
-          // Artwork navigation, a light wash of the blurred artwork sits
-          // behind the glass: the glass refracts both it and the page.
-          if (liquidChrome)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (artUrl != null)
-                      ClipPath(
+                // Liquid glass body: the nav pill and mini player as liquid glass
+                // in one layer, so they melt into each other where they meet. With
+                // Artwork navigation, a light wash of the blurred artwork sits
+                // behind the glass: the glass refracts both it and the page.
+                if (liquidChrome)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (artUrl != null)
+                            ClipPath(
+                              clipper: AnimatedPathClipper(reclip: _shapeTicks, shape: _chromePath),
+                              child: AnimatedBuilder(
+                                animation: _shapeTicks,
+                                child: _artWash(artUrl),
+                                builder: (context, wash) => Stack(
+                                  children: [Positioned.fromRect(rect: _artRect(), child: wash!)],
+                                ),
+                              ),
+                            ),
+                          AnimatedBuilder(
+                            animation: _shapeTicks,
+                            builder: (context, _) => lg.AdaptiveLiquidGlassLayer(
+                              quality: liquidQuality,
+                              settings: liquidSettings(context, tint: 0.22, blur: 3),
+                              child: Stack(
+                                children: [
+                                  for (final r in _chromeRRects())
+                                    Positioned.fromRect(
+                                      rect: r.outerRect,
+                                      child: lg.GlassContainer(
+                                        quality: liquidQuality,
+                                        shape: lg.LiquidRoundedSuperellipse(
+                                          borderRadius: r.tlRadiusX.clamp(0, r.shortestSide / 2),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                // Frosted and/or artwork body: one blur for the whole chrome.
+                else if (glass || artUrl != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ClipPath(
                         clipper: AnimatedPathClipper(reclip: _shapeTicks, shape: _chromePath),
-                        child: AnimatedBuilder(
-                          animation: _shapeTicks,
-                          child: _artWash(artUrl),
-                          builder: (context, wash) => Stack(
-                            children: [Positioned.fromRect(rect: _artRect(), child: wash!)],
+                        child: _chromeFill(
+                          glass: glass,
+                          art: artUrl,
+                          base: base,
+                          dark: dark,
+                          repaint: _shapeTicks,
+                          shape: _chromePath,
+                        ),
+                      ),
+                    ),
+                  ),
+                AnimatedBuilder(
+                  animation: _shapeTicks,
+                  builder: (context, _) {
+                    final l = _layout;
+                    final shown = 1 - l.hide;
+                    return Positioned.fromRect(
+                      rect: style == MiniPlayerStyle.insideNav ? l.insideBar : l.nav,
+                      child: Offstage(
+                        offstage: shown <= 0.01,
+                        child: IgnorePointer(
+                          ignoring: shown < 0.99,
+                          child: Opacity(
+                            opacity: Curves.easeOut.transform(shown.clamp(0.0, 1.0)),
+                            child: NavItems(
+                              index: widget.navIndex,
+                              onTap: widget.onNavTap,
+                              glass: glass || artUrl != null,
+                              liquid: liquidChrome,
+                              compact: l.compact,
+                            ),
                           ),
                         ),
                       ),
-                    AnimatedBuilder(
-                      animation: _shapeTicks,
-                      builder: (context, _) => lg.AdaptiveLiquidGlassLayer(
-                        quality: liquidQuality,
-                        settings: liquidSettings(context, tint: 0.22, blur: 3),
-                        child: Stack(
-                          children: [
-                            for (final r in _chromeRRects())
-                              Positioned.fromRect(
-                                rect: r.outerRect,
-                                child: lg.GlassContainer(
-                                  quality: liquidQuality,
-                                  shape: lg.LiquidRoundedSuperellipse(
-                                    borderRadius: r.tlRadiusX.clamp(0, r.shortestSide / 2),
-                                  ),
-                                ),
-                              ),
-                          ],
+                    );
+                  },
+                ),
+                AnimatedBuilder(
+                  animation: _shapeTicks,
+                  builder: (context, _) {
+                    final l = _layout;
+                    final shown = (1 - l.hide) * _sonar.value;
+                    return Positioned.fromRect(
+                      rect: l.orb,
+                      child: Offstage(
+                        offstage: shown <= 0.01 || l.orb.width < 4,
+                        child: IgnorePointer(
+                          ignoring: shown < 0.99,
+                          child: Opacity(
+                            opacity: Curves.easeOut.transform(shown.clamp(0.0, 1.0)),
+                            child: _SonarOrbButton(
+                              selected: widget.navIndex == 3,
+                              glass: glass || artUrl != null,
+                              liquid: liquidChrome,
+                              mood: switch (sonarPhase) {
+                                SonarPhase.idle => OrbMood.idle,
+                                SonarPhase.writing => OrbMood.speaking,
+                                _ => OrbMood.thinking,
+                              },
+                              busy: sonarPhase != SonarPhase.idle,
+                              onTap: () => widget.onNavTap(3),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
-              ),
-            )
-          // Frosted and/or artwork body: one blur for the whole chrome.
-          else if (glass || artUrl != null)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ClipPath(
-                  clipper: AnimatedPathClipper(reclip: _shapeTicks, shape: _chromePath),
-                  child: _chromeFill(
-                    glass: glass,
-                    art: artUrl,
-                    base: base,
-                    dark: dark,
-                    repaint: _shapeTicks,
-                    shape: _chromePath,
-                  ),
-                ),
+                ],
               ),
             ),
-          AnimatedBuilder(
-            animation: _shapeTicks,
-            builder: (context, _) {
-              final l = _layout;
-              final shown = 1 - l.hide;
-              return Positioned.fromRect(
-                rect: style == MiniPlayerStyle.insideNav ? l.insideBar : l.nav,
-                child: Offstage(
-                  offstage: shown <= 0.01,
-                  child: IgnorePointer(
-                    ignoring: shown < 0.99,
-                    child: Opacity(
-                      opacity: Curves.easeOut.transform(shown.clamp(0.0, 1.0)),
-                      child: NavItems(
-                        index: widget.navIndex,
-                        onTap: widget.onNavTap,
-                        glass: glass || artUrl != null,
-                        liquid: liquidChrome,
-                        compact: l.compact,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          AnimatedBuilder(
-            animation: _shapeTicks,
-            builder: (context, _) {
-              final l = _layout;
-              final shown = (1 - l.hide) * _sonar.value;
-              return Positioned.fromRect(
-                rect: l.orb,
-                child: Offstage(
-                  offstage: shown <= 0.01 || l.orb.width < 4,
-                  child: IgnorePointer(
-                    ignoring: shown < 0.99,
-                    child: Opacity(
-                      opacity: Curves.easeOut.transform(shown.clamp(0.0, 1.0)),
-                      child: _SonarOrbButton(
-                        selected: widget.navIndex == 3,
-                        glass: glass || artUrl != null,
-                        liquid: liquidChrome,
-                        mood: switch (sonarPhase) {
-                          SonarPhase.idle => OrbMood.idle,
-                          SonarPhase.writing => OrbMood.speaking,
-                          _ => OrbMood.thinking,
-                        },
-                        busy: sonarPhase != SonarPhase.idle,
-                        onTap: () => widget.onNavTap(3),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
           ),
           // The full player, revealed through a window that grows out of
           // the mini player. Built once and kept mounted (tickers off while
@@ -859,7 +897,9 @@ class _GlobalPlayerOverlayState extends ConsumerState<GlobalPlayerOverlay> with 
                       // cancelled the swipe-down that had just started.
                       child: ClipPath(
                         clipBehavior: v >= 1 ? Clip.none : Clip.antiAlias,
-                        clipper: _FixedPathClipper(_windowPath()),
+                        clipper: _FixedPathClipper(
+                          liquidControls ? _screenSpan(_windowPath(), MediaQuery.sizeOf(context)) : _windowPath(),
+                        ),
                         child: Stack(
                           fit: StackFit.expand,
                           children: [

@@ -6,6 +6,7 @@ import '../../core/player/player_provider.dart';
 import '../../core/theme/neumorphic_theme.dart';
 import '../../core/ui/kit/common.dart';
 import '../../core/ui/kit/detail_scaffold.dart';
+import '../../core/ui/kit/lossless_icon.dart';
 import '../../core/ui/kit/motion.dart';
 import '../../core/ui/kit/skeleton.dart';
 import '../../core/ui/kit/source_badge.dart';
@@ -77,6 +78,8 @@ class SpotifyCollectionScreen extends ConsumerWidget {
                     Text(c.meta!,
                         textAlign: TextAlign.center,
                         style: NeuTheme.caption(context, size: 13)),
+                  if (kind == SpotifyCollectionKind.album)
+                    AlbumLosslessBadge(albumKey: 'sp:$id', tracks: c.tracks),
                 ],
                 description: c.description,
                 actions: c.tracks.isEmpty

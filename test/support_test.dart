@@ -248,5 +248,27 @@ void main() {
       expect(Updates.newerThan(list, [1, 1, 0]), isEmpty);
       expect(Updates.parseReleases('{"message":"Not Found"}'), isEmpty);
     });
+
+    test('finds matching release for installed version', () {
+      final list = Updates.parseReleases(body);
+      expect(Updates.findReleaseForVersion(list, [1, 1, 0])?.tag, 'v1.1.0');
+      expect(Updates.findReleaseForVersion(list, [1, 0, 0])?.tag, 'v1.0.0');
+      expect(Updates.findReleaseForVersion(list, [2, 0, 0]), isNull);
+    });
+
+    test('community prompt repeats every 3 days', () {
+      final now = DateTime.utc(2026, 12, 20, 12, 0);
+      expect(CommunityPrompt.isDue(lastShownMs: null, now: now), isTrue);
+      final twoDaysAgo = now.subtract(const Duration(days: 2, hours: 23));
+      expect(
+        CommunityPrompt.isDue(lastShownMs: twoDaysAgo.millisecondsSinceEpoch, now: now),
+        isFalse,
+      );
+      final threeDaysAgo = now.subtract(const Duration(days: 3));
+      expect(
+        CommunityPrompt.isDue(lastShownMs: threeDaysAgo.millisecondsSinceEpoch, now: now),
+        isTrue,
+      );
+    });
   });
 }

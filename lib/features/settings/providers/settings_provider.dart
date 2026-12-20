@@ -43,6 +43,7 @@ class AppSettings {
         AudioQuality.high => 'High · 128 kbps AAC',
         AudioQuality.best => 'Best · 160 kbps Opus',
         AudioQuality.max => 'Max · 320 kbps AAC',
+        AudioQuality.lossless => 'Lossless · FLAC',
       };
 
   String get audioQualityLabel => qualityLabel(audioQuality);

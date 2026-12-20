@@ -46,36 +46,61 @@ class LaunchIntro extends StatefulWidget {
 }
 
 class _LaunchIntroState extends State<LaunchIntro>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this);
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2500),
+  );
   bool _active = true;
+  bool _skipping = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _c.addStatusListener(_onStatus);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !_active || _skipping) return;
       final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
       _c.duration = Duration(milliseconds: reduce ? 350 : 2500);
       // With reduced motion, only the final fade plays.
-      _c.forward(from: reduce ? _Timeline.exitStart : 0).whenComplete(() {
-        if (mounted) setState(() => _active = false);
-      });
+      _c.forward(from: reduce ? _Timeline.exitStart : 0);
     });
   }
 
-  void _skip() {
-    if (_c.value < _Timeline.exitStart) {
-      _c.animateTo(
-        1,
-        duration: const Duration(milliseconds: 320),
-        curve: Curves.easeOut,
-      );
+  @override
+  Future<bool> didPopRoute() async {
+    if (!_active) return false;
+    _skip();
+    return true;
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted && _active) {
+      setState(() => _active = false);
     }
+  }
+
+  void _skip() {
+    // Ignore repeated taps so double-tapping during launch never cancels the
+    // exit animation or leaks taps onto unready screens underneath.
+    if (!_active || _skipping) return;
+    _skipping = true;
+    if (_c.value >= 0.99) {
+      setState(() => _active = false);
+      return;
+    }
+    _c.animateTo(
+      1,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _c.removeStatusListener(_onStatus);
     _c.dispose();
     super.dispose();
   }
@@ -135,6 +160,7 @@ class _Molded extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final size = media.size;
+    if (size.width <= 0 || size.height <= 0) return const SizedBox.shrink();
     final dark = NeuTheme.isDark(context);
     // The system splash's color (values/flipside_colors.xml), by the
     // system's own theme, handing over to the app's background.
@@ -304,20 +330,24 @@ class _MoldedCassette extends CustomPainter {
     required this.reel,
   });
 
-  static Path? _shellCache, _windowCache;
+  static Path? _shellCache, _windowCache, _bodyCache;
   static double _cachedFor = -1;
 
   @override
   void paint(Canvas canvas, Size size) {
     final k = size.width / 256;
-    if (_cachedFor != k) {
+    if (!k.isFinite || k <= 0) return;
+    if (_cachedFor != k || _bodyCache == null) {
       final m = Matrix4.diagonal3Values(k, k, 1).storage;
       _shellCache = FlipsideGeometry.shell.transform(m);
       _windowCache = FlipsideGeometry.window.transform(m);
+      // Cache the boolean difference once per scale so it does not run twice every frame.
+      _bodyCache = Path.combine(PathOperation.difference, _shellCache!, _windowCache!);
       _cachedFor = k;
     }
     final shell = _shellCache!;
     final window = _windowCache!;
+    final body = _bodyCache!;
     final light =
         ThemeData.estimateBrightnessForColor(surface) == Brightness.light;
     final bounds = shell.getBounds();
@@ -340,14 +370,14 @@ class _MoldedCassette extends CustomPainter {
       }
     }
 
-    _cassette(canvas, shell, window, k, bounds, light, colored: false);
+    _cassette(canvas, body, window, k, bounds, light, colored: false);
 
     // Its colors poured in from the bottom, like a mold filling: the
     // colored cassette, revealed through a soft front rising over it.
     if (ink > 0.001) {
       final layer = bounds.inflate(4);
       canvas.saveLayer(layer, Paint());
-      _cassette(canvas, shell, window, k, bounds, light, colored: true);
+      _cassette(canvas, body, window, k, bounds, light, colored: true);
       const soft = 0.22;
       final front =
           1 + soft - ink * (1 + 2 * soft); // top of the fill, 0..1 from top
@@ -396,7 +426,7 @@ class _MoldedCassette extends CustomPainter {
   /// window, ink reels.
   void _cassette(
     Canvas canvas,
-    Path shell,
+    Path body,
     Path window,
     double k,
     Rect bounds,
@@ -417,7 +447,6 @@ class _MoldedCassette extends CustomPainter {
             NeuTheme.darken(surface, light ? 0.05 : 0.12),
             rise,
           )!;
-    final body = Path.combine(PathOperation.difference, shell, window);
     canvas.drawPath(
       body,
       Paint()

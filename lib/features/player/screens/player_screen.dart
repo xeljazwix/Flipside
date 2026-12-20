@@ -18,11 +18,14 @@ import '../../../core/theme/appearance_provider.dart';
 import '../../../core/theme/neumorphic_theme.dart';
 import '../../../core/ui/kit/animated_cover.dart';
 import '../../../core/ui/kit/artwork.dart';
+import '../../../core/ui/kit/audio_pipeline_sheet.dart';
 import '../../../core/ui/kit/blurred_artwork.dart';
 import '../../../core/ui/kit/common.dart';
+import '../../../core/ui/kit/dolby_icon.dart';
 import '../../../core/ui/kit/glass.dart';
 import '../../../core/ui/kit/like_button.dart';
 import '../../../core/ui/kit/liquid.dart';
+import '../../../core/ui/kit/lossless_icon.dart';
 import '../../../core/ui/kit/motion.dart';
 import '../../../core/ui/kit/sheets.dart';
 import '../../../core/ui/widgets/add_to_playlist_sheet.dart';
@@ -31,6 +34,7 @@ import '../../../core/ui/widgets/neu_container.dart';
 import '../../../core/ui/widgets/neu_icon_button.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../widgets/audio_output_sheet.dart';
+import '../widgets/player_volume_bar.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/synced_lyric_line.dart';
 import '../widgets/lyric_gap.dart';
@@ -97,14 +101,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       PlayerStyle.vinyl => _VinylLayout(kit),
       PlayerStyle.minimal => _MinimalLayout(kit),
       PlayerStyle.lyricsStage => _LyricsStageLayout(kit),
+      PlayerStyle.custom => _CustomLayout(kit),
     };
+
+    final backdropStyle = appearance.playerStyle == PlayerStyle.custom
+        ? switch (appearance.customPlayer.backdropStyle) {
+            CustomBackdropStyle.followApp => appearance.playerBackground,
+            CustomBackdropStyle.blur => PlayerBackground.blur,
+            CustomBackdropStyle.gradient => PlayerBackground.gradient,
+            CustomBackdropStyle.solid => PlayerBackground.solid,
+          }
+        : appearance.playerBackground;
 
     return Stack(
       fit: StackFit.expand,
       children: [
         FadeTransition(
           opacity: widget.backdropReveal ?? kAlwaysCompleteAnimation,
-          child: _Backdrop(track: track, style: appearance.playerBackground),
+          child: _Backdrop(track: track, style: backdropStyle),
         ),
         FadeTransition(opacity: widget.reveal ?? kAlwaysCompleteAnimation, child: layout),
       ],
@@ -115,10 +129,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 /// Over artwork (immersive) or a blurred / gradient backdrop, solid
 /// surface-colored discs read as holes; the player's round buttons switch to
 /// frosted glass there.
-bool _glassButtons(AppearanceSettings a) =>
-    a.playerStyle == PlayerStyle.immersive ||
-    a.playerStyle == PlayerStyle.minimal ||
-    a.playerBackground != PlayerBackground.solid;
+bool _glassButtons(AppearanceSettings a) {
+  if (a.playerStyle == PlayerStyle.custom) {
+    final c = a.customPlayer;
+    return c.controlsStyle == CustomControlsStyle.glass ||
+        c.artworkStyle == CustomArtworkStyle.fullBleed ||
+        (c.backdropStyle == CustomBackdropStyle.followApp
+            ? a.playerBackground != PlayerBackground.solid
+            : c.backdropStyle != CustomBackdropStyle.solid);
+  }
+  return a.playerStyle == PlayerStyle.immersive ||
+      a.playerStyle == PlayerStyle.minimal ||
+      a.playerBackground != PlayerBackground.solid;
+}
 
 class _PlayerKit {
   final FlipTrack track;
@@ -220,73 +243,105 @@ class _TitleRow extends StatelessWidget {
   final _PlayerKit kit;
   final double titleSize;
   final int titleLines;
+  final bool centered;
+  final bool showLike;
 
-  const _TitleRow(this.kit, {this.titleSize = 22, this.titleLines = 1});
+  const _TitleRow(
+    this.kit, {
+    this.titleSize = 22,
+    this.titleLines = 1,
+    this.centered = false,
+    this.showLike = true,
+  });
 
   @override
   Widget build(BuildContext context) {
     final track = kit.track;
+    final textColumn = Column(
+      crossAxisAlignment: centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      children: [
+        AnimatedSwitcher(
+          duration: NeuTheme.animDuration,
+          child: Text(
+            track.title,
+            key: ValueKey(track.id),
+            textAlign: centered ? TextAlign.center : TextAlign.start,
+            maxLines: titleLines,
+            overflow: TextOverflow.ellipsis,
+            style: NeuTheme.body(
+              context,
+              size: titleSize,
+              weight: FontWeight.w800,
+              height: 1.15,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        GestureDetector(
+          onTap: track.artistId == null ? null : () => kit.goTo('/artist/${track.artistId}'),
+          child: Row(
+            mainAxisSize: centered ? MainAxisSize.min : MainAxisSize.max,
+            mainAxisAlignment: centered ? MainAxisAlignment.center : MainAxisAlignment.start,
+            children: [
+              if (track.isExplicit) const ExplicitBadge(),
+              Flexible(
+                child: Text(
+                  track.artistName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: NeuTheme.body(
+                    context,
+                    size: 15,
+                    weight: FontWeight.w500,
+                    color: NeuTheme.accentColor(context),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (centered) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+        child: Row(
+          children: [
+            if (showLike) const SizedBox(width: 48),
+            Expanded(child: textColumn),
+            if (showLike)
+              LiquidScope(
+                target: LiquidTarget.playerControls,
+                child: LikeButton(
+                  track: track,
+                  raised: true,
+                  size: 44,
+                  glass: _glassButtons(kit.appearance),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 4, 16, 0),
+      padding: EdgeInsets.fromLTRB(28, 4, showLike ? 16 : 28, 0),
       child: Row(
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AnimatedSwitcher(
-                  duration: NeuTheme.animDuration,
-                  child: Text(
-                    track.title,
-                    key: ValueKey(track.id),
-                    maxLines: titleLines,
-                    overflow: TextOverflow.ellipsis,
-                    style: NeuTheme.body(
-                      context,
-                      size: titleSize,
-                      weight: FontWeight.w800,
-                      height: 1.15,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                GestureDetector(
-                  onTap: track.artistId == null
-                      ? null
-                      : () => kit.goTo('/artist/${track.artistId}'),
-                  child: Row(
-                    children: [
-                      if (track.isExplicit) const ExplicitBadge(),
-                      Flexible(
-                        child: Text(
-                          track.artistName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NeuTheme.body(
-                            context,
-                            size: 15,
-                            weight: FontWeight.w500,
-                            color: NeuTheme.accentColor(context),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+          Expanded(child: textColumn),
+          if (showLike)
+            // A liquid glass disc with the other player buttons when that part
+            // is switched on.
+            LiquidScope(
+              target: LiquidTarget.playerControls,
+              child: LikeButton(
+                track: track,
+                raised: true,
+                size: 48,
+                glass: _glassButtons(kit.appearance),
+              ),
             ),
-          ),
-          // A liquid glass disc with the other player buttons when that part
-          // is switched on.
-          LiquidScope(
-            target: LiquidTarget.playerControls,
-            child: LikeButton(
-              track: track,
-              raised: true,
-              size: 48,
-              glass: _glassButtons(kit.appearance),
-            ),
-          ),
         ],
       ),
     );
@@ -341,8 +396,14 @@ class _ActionsBar extends StatelessWidget {
   /// and artwork).
   final _Pane primary;
   final bool framed;
+  final bool compact;
 
-  const _ActionsBar(this.kit, {this.primary = _Pane.lyrics, this.framed = true});
+  const _ActionsBar(
+    this.kit, {
+    this.primary = _Pane.lyrics,
+    this.framed = true,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -351,6 +412,7 @@ class _ActionsBar extends StatelessWidget {
     // buttons leave, so a long device name never crowds them), track
     // actions on the right.
     final row = Row(
+      mainAxisAlignment: compact ? MainAxisAlignment.spaceEvenly : MainAxisAlignment.start,
       children: [
         _PaneButton(
           icon: primary == _Pane.lyrics ? Icons.lyrics_outlined : Icons.album_rounded,
@@ -362,9 +424,10 @@ class _ActionsBar extends StatelessWidget {
           active: kit.pane == _Pane.queue,
           onTap: () => kit.toggle(_Pane.queue),
         ),
-        Expanded(
-          child: Center(child: AudioOutputPill(onNavigate: kit.goTo)),
-        ),
+        if (!compact)
+          Expanded(
+            child: Center(child: AudioOutputPill(onNavigate: kit.goTo)),
+          ),
         _PaneButton(
           icon: Icons.playlist_add_rounded,
           onTap: () {
@@ -561,6 +624,8 @@ class _ArtworkPane extends ConsumerStatefulWidget {
 
   final Widget Function(BuildContext context, double size, bool playing)? artBuilder;
   final double maxSize;
+  final double sizeFactor;
+  final double cornerRadius;
 
   final bool pauseScale;
 
@@ -570,6 +635,8 @@ class _ArtworkPane extends ConsumerStatefulWidget {
     required this.swipe,
     this.artBuilder,
     this.maxSize = 380,
+    this.sizeFactor = 1.0,
+    this.cornerRadius = 26,
     this.pauseScale = true,
   });
 
@@ -587,9 +654,11 @@ class _ArtworkPaneState extends ConsumerState<_ArtworkPane> {
 
     return LayoutBuilder(
       builder: (context, box) {
-        final size = (box.maxWidth - 64)
-            .clamp(120.0, box.maxHeight - 24)
-            .clamp(120.0, widget.maxSize);
+        final maxH = math.max(96.0, box.maxHeight - 20);
+        final maxW = math.max(96.0, box.maxWidth - 56);
+        final baseSize = math.min(maxW, maxH).clamp(96.0, widget.maxSize);
+        final size = (baseSize * widget.sizeFactor).clamp(88.0, baseSize);
+        final outerRadius = (widget.cornerRadius + 8).clamp(4.0, 48.0);
         final custom = widget.artBuilder;
         Widget art = custom != null
             ? custom(context, size, playing)
@@ -597,19 +666,19 @@ class _ArtworkPaneState extends ConsumerState<_ArtworkPane> {
                 width: size,
                 height: size,
                 padding: const EdgeInsets.all(10),
-                borderRadius: 34,
+                borderRadius: outerRadius,
                 distance: 14,
                 child: AnimatedSwitcher(
                   duration: NeuTheme.animDuration,
                   child: AnimatedCover(
                     key: ValueKey(widget.track.id),
                     track: widget.track,
-                    borderRadius: BorderRadius.circular(26),
+                    borderRadius: BorderRadius.circular(widget.cornerRadius),
                     child: Artwork(
                       url: widget.track.largeThumbnail ?? widget.track.thumbnailUrl,
                       width: size - 20,
                       height: size - 20,
-                      radius: 26,
+                      radius: widget.cornerRadius,
                     ),
                   ),
                 ),
@@ -733,7 +802,14 @@ class _DoubleTapLikeState extends ConsumerState<_DoubleTapLike> {
 class _SeekBar extends ConsumerStatefulWidget {
   final double horizontalPadding;
   final VoidCallback? onOpenAudioSettings;
-  const _SeekBar({this.horizontalPadding = 28, this.onOpenAudioSettings});
+  final SeekBarStyle? styleOverride;
+  final bool showQualityPill;
+  const _SeekBar({
+    this.horizontalPadding = 28,
+    this.onOpenAudioSettings,
+    this.styleOverride,
+    this.showQualityPill = true,
+  });
 
   @override
   ConsumerState<_SeekBar> createState() => _SeekBarState();
@@ -804,7 +880,8 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     final accent = NeuTheme.accentColor(context);
     final base = NeuTheme.surface(context);
     final shown = _drag != null ? Duration(milliseconds: (total * _drag!).round()) : pos;
-    final style = ref.watch(appearanceProvider.select((a) => a.seekBarStyle));
+    final style = widget.styleOverride ??
+        ref.watch(appearanceProvider.select((a) => a.seekBarStyle));
     final remaining = ref.watch(appearanceProvider.select((a) => a.showRemaining));
     final playing = ref.watch(playerProvider.select((s) => s.isPlaying));
     // Settings, Appearance, Liquid glass, Seek bar: a glass lens handle.
@@ -927,14 +1004,15 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
                     ),
                   ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 52),
-                  child: Center(
-                    child: _AudioQualityPill(
-                      onOpenAudioSettings: widget.onOpenAudioSettings,
+                if (widget.showQualityPill)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 52),
+                    child: Center(
+                      child: _AudioQualityPill(
+                        onOpenAudioSettings: widget.onOpenAudioSettings,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -973,10 +1051,18 @@ class _AudioQualityPill extends ConsumerWidget {
     final accent = NeuTheme.accentColor(context);
     final surface = NeuTheme.surface(context);
     final hiFi = stream.isHighBitrate;
+    final lossless = stream.isLossless;
+    final dolby = stream.isDolby;
     final ink = hiFi ? accent : NeuTheme.onSurfaceVariant(context);
-    final text = stream.kbps > 0 && stream.codecLabel.isNotEmpty
-        ? '${stream.kbps} KBPS · ${stream.codecLabel}'
-        : stream.qualityLabel.toUpperCase();
+    final text = dolby
+        ? stream.qualityLabel.toUpperCase()
+        : lossless
+            ? (stream.resolutionLabel != null
+                ? '${stream.resolutionLabel!.toUpperCase()} · ${stream.codecLabel}'
+                : 'LOSSLESS · ${stream.codecLabel}')
+            : (stream.kbps > 0 && stream.codecLabel.isNotEmpty
+                ? '${stream.kbps} KBPS · ${stream.codecLabel}'
+                : stream.qualityLabel.toUpperCase());
 
     final BoxDecoration decoration;
     if (hiFi) {
@@ -996,10 +1082,15 @@ class _AudioQualityPill extends ConsumerWidget {
     }
 
     return Pressable(
-      key: ValueKey('${stream.source}:${stream.bitrate}:${stream.mimeType}'),
+      key: ValueKey(
+        '${stream.source}:${stream.bitrate}:${stream.mimeType}:${stream.bitDepth}:${stream.sampleRate}',
+      ),
       onTap: () {
         HapticFeedback.selectionClick();
-        _showStreamDetails(stream);
+        showAudioPipelineSheet(
+          stream: stream,
+          onOpenAudioSettings: onOpenAudioSettings,
+        );
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
@@ -1007,11 +1098,16 @@ class _AudioQualityPill extends ConsumerWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              hiFi ? Icons.high_quality_rounded : Icons.graphic_eq_rounded,
-              size: 13,
-              color: ink,
-            ),
+            if (dolby)
+              DolbyIcon(size: 11, color: ink)
+            else if (lossless)
+              LosslessIcon(size: 12, color: ink)
+            else
+              Icon(
+                hiFi ? Icons.high_quality_rounded : Icons.graphic_eq_rounded,
+                size: 13,
+                color: ink,
+              ),
             const SizedBox(width: 5),
             Flexible(
               child: Text(
@@ -1028,108 +1124,6 @@ class _AudioQualityPill extends ConsumerWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  void _showStreamDetails(StreamResult stream) {
-    showNeuSheet((ctx) {
-      final accent = NeuTheme.accentColor(ctx);
-      final hiFi = stream.isHighBitrate;
-      final headline = stream.kbps > 0
-          ? '${stream.kbps} kbps'
-          : (stream.codecLabel.isNotEmpty ? stream.codecLabel : 'Audio');
-      final codecDesc = switch (stream.codecLabel) {
-        'AAC' => 'AAC · MPEG-4 Audio',
-        'OPUS' => 'Opus · WebM Audio',
-        'FLAC' => 'FLAC · Lossless Audio',
-        'MP3' => 'MP3 · MPEG Audio',
-        _ => stream.mimeType,
-      };
-      final delivery = stream.isLocalFile
-          ? (stream.isCached ? 'Cached on device' : 'Saved offline')
-          : 'Direct stream';
-
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(22, 16, 22, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('NOW STREAMING', style: NeuTheme.label(ctx)),
-            const SizedBox(height: 14),
-            NeuContainer(
-              isInset: true,
-              borderRadius: 22,
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-              child: Column(
-                children: [
-                  Text(
-                    headline,
-                    style: NeuTheme.display(ctx, size: 28).copyWith(
-                      color: hiFi ? accent : NeuTheme.onSurface(ctx),
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(codecDesc, style: NeuTheme.caption(ctx, size: 13)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            _StreamMetaRow(label: 'Source', value: stream.sourceLabel),
-            _StreamMetaRow(label: 'Delivery', value: delivery),
-            _StreamMetaRow(label: 'Format', value: stream.mimeType),
-            if (stream.itag > 0)
-              _StreamMetaRow(label: 'Stream itag', value: '${stream.itag}'),
-            if (onOpenAudioSettings != null) ...[
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: NeuButton(
-                  borderRadius: 18,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  onPressed: () {
-                    final open = onOpenAudioSettings;
-                    Navigator.of(ctx).pop();
-                    open?.call();
-                  },
-                  child: const Text(
-                    'Audio & source priority',
-                    style: TextStyle(fontSize: 13.5),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      );
-    });
-  }
-}
-
-class _StreamMetaRow extends StatelessWidget {
-  final String label;
-  final String value;
-  const _StreamMetaRow({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      child: Row(
-        children: [
-          Text(label, style: NeuTheme.caption(context, size: 13)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: NeuTheme.body(context, size: 13.5, weight: FontWeight.w600),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1312,7 +1306,13 @@ enum _ControlsVariant {
 
 class _Controls extends ConsumerWidget {
   final _ControlsVariant variant;
-  const _Controls({this.variant = _ControlsVariant.full});
+  final bool? glassOverride;
+  final bool solidButtons;
+  const _Controls({
+    this.variant = _ControlsVariant.full,
+    this.glassOverride,
+    this.solidButtons = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1390,9 +1390,10 @@ class _Controls extends ConsumerWidget {
     }
 
     final compact = variant == _ControlsVariant.compact;
-    final playSize = compact ? 60.0 : 80.0;
+    final playSize = compact ? 58.0 : 76.0;
     // Play keeps its accent fill; the rest go glass with the top bar.
-    final glass = ref.watch(appearanceProvider.select(_glassButtons));
+    final defaultGlass = ref.watch(appearanceProvider.select(_glassButtons));
+    final glass = solidButtons ? false : (glassOverride ?? defaultGlass);
     return LiquidScope(
       target: LiquidTarget.playerControls,
       child: Row(

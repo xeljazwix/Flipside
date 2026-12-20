@@ -36,7 +36,7 @@ class AudioFx : MethodChannel.MethodCallHandler {
         val left = call.argument<List<Double>>("left") ?: return false
         val right = call.argument<List<Double>>("right") ?: return false
         val gain = (call.argument<Double>("gain") ?: 0.0).toFloat()
-        if (cutoffs.isEmpty() || left.size != cutoffs.size || right.size != cutoffs.size) return false
+        if (session <= 0 || cutoffs.isEmpty() || left.size != cutoffs.size || right.size != cutoffs.size) return false
         return try {
             var chain = chains[deck]
             if (chain == null || chain.session != session || chain.bands != cutoffs.size) {
@@ -58,8 +58,8 @@ class AudioFx : MethodChannel.MethodCallHandler {
             }
             fx.enabled = true
             true
-        } catch (e: Exception) {
-            Log.w(TAG, "could not apply effects to session $session", e)
+        } catch (t: Throwable) {
+            Log.w(TAG, "could not apply effects to session $session", t)
             release(deck)
             false
         }
@@ -86,7 +86,7 @@ class AudioFx : MethodChannel.MethodCallHandler {
         try {
             chain.fx.enabled = false
             chain.fx.release()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 

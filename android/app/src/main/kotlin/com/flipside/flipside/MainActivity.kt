@@ -61,6 +61,10 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "cornerRadius" -> result.success(screenCornerRadiusDp())
+                    "highRefresh" -> {
+                        setHighRefresh(call.arguments as? Boolean ?: false)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -75,6 +79,26 @@ class MainActivity : AudioServiceActivity() {
         files = fileTools
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.flipside/files")
             .setMethodCallHandler(fileTools)
+    }
+
+    // Asks for the display mode with the highest refresh rate at the current
+    // resolution, or (off) gives the choice back to the system. Android may
+    // still lower it, for example in battery saver.
+    private fun setHighRefresh(on: Boolean) {
+        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        } ?: return
+        val current = display.mode
+        val best = display.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxByOrNull { it.refreshRate }
+        val params = window.attributes
+        params.preferredDisplayModeId = if (on && best != null) best.modeId else 0
+        params.preferredRefreshRate = if (on && best != null) best.refreshRate else 0f
+        window.attributes = params
     }
 
     // App version and phone details for the About page and bug reports.

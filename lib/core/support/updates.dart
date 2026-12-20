@@ -39,7 +39,7 @@ class Updates {
   static const checkOnStartKey = 'updates.checkOnStart';
   static const _lastCheckKey = 'updates.lastCheck';
   static const _skippedKey = 'updates.skipped';
-  static const _interval = Duration(hours: 20);
+  static const _lastSeenVersionKey = 'updates.lastSeenVersion';
 
   /// "v1.2.0", "1.2", "1.2.0+5" or "Flipside 1.2.0-beta" to [1, 2, 0].
   /// Null when the text holds no version number.
@@ -99,6 +99,14 @@ class Updates {
   static List<Release> newerThan(List<Release> releases, List<int> current) =>
       releases.where((r) => compare(r.version, current) > 0).toList();
 
+  /// Release matching [current], or null when none matches.
+  static Release? findReleaseForVersion(List<Release> releases, List<int> current) {
+    for (final r in releases) {
+      if (compare(r.version, current) == 0) return r;
+    }
+    return null;
+  }
+
   /// Recent releases from GitHub. Throws on network errors; an empty list
   /// when the repository has no releases or is private.
   static Future<List<Release>> fetch() async {
@@ -113,18 +121,63 @@ class Updates {
     return parseReleases(res.body);
   }
 
-  /// The update to offer at startup, or null. Checks at most every
-  /// [_interval], only when the user left the check on, and never offers a
-  /// version they chose to skip.
-  static Future<Release?> startupOffer(AppInfo info) async {
+  /// Returns the release notes for the just-installed version after an upgrade,
+  /// or null on a fresh install, same version, or when no notes exist yet.
+  static Future<Release?> postUpdateChangelog(
+    AppInfo info, {
+    List<Release>? cachedReleases,
+  }) async {
+    final current = parseVersion(info.version);
+    if (current == null) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final lastSeen = prefs.getString(_lastSeenVersionKey);
+    // First run with version tracking records the installed version without
+    // claiming the user just updated.
+    if (lastSeen == null || lastSeen.trim().isEmpty) {
+      await prefs.setString(_lastSeenVersionKey, info.version);
+      return null;
+    }
+    final prev = parseVersion(lastSeen);
+    if (prev != null && compare(current, prev) <= 0) return null;
+    if (prev == null && lastSeen == info.version) return null;
+
+    final List<Release> releases;
+    if (cachedReleases != null) {
+      releases = cachedReleases;
+    } else {
+      try {
+        releases = await fetch();
+      } catch (_) {
+        // Keep lastSeen unchanged so offline upgrades still show notes once back online.
+        return null;
+      }
+    }
+
+    final match = findReleaseForVersion(releases, current);
+    if (match != null && match.notes.isNotEmpty) return match;
+
+    // Published list does not have this version (e.g. local dev build ahead of
+    // GitHub releases) or has empty notes: mark seen so we do not re-check.
+    await prefs.setString(_lastSeenVersionKey, info.version);
+    return null;
+  }
+
+  static Future<void> markVersionSeen(String version) async =>
+      (await SharedPreferences.getInstance()).setString(_lastSeenVersionKey, version);
+
+  /// The update to offer at startup, or null. Runs on every launch when the
+  /// user left startup checks on, and never offers a version they chose to skip.
+  static Future<Release?> startupOffer(
+    AppInfo info, {
+    List<Release>? cachedReleases,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     if (!(prefs.getBool(checkOnStartKey) ?? true)) return null;
-    final last = prefs.getInt(_lastCheckKey) ?? 0;
-    if (DateTime.now().millisecondsSinceEpoch - last < _interval.inMilliseconds) return null;
     final current = parseVersion(info.version);
     if (current == null) return null;
     try {
-      final newer = newerThan(await fetch(), current);
+      final releases = cachedReleases ?? await fetch();
+      final newer = newerThan(releases, current);
       if (newer.isEmpty || prefs.getString(_skippedKey) == newer.first.tag) return null;
       return newer.first;
     } catch (_) {
@@ -134,6 +187,28 @@ class Updates {
 
   static Future<void> skip(Release r) async =>
       (await SharedPreferences.getInstance()).setString(_skippedKey, r.tag);
+}
+
+/// Cadence tracker for the startup GitHub star and Discord community sheet.
+class CommunityPrompt {
+  static const lastShownKey = 'community.lastPromptAt';
+  static const interval = Duration(days: 3);
+
+  static bool isDue({required int? lastShownMs, required DateTime now}) {
+    if (lastShownMs == null) return true;
+    final last = DateTime.fromMillisecondsSinceEpoch(lastShownMs);
+    return now.difference(last) >= interval;
+  }
+
+  static Future<bool> shouldShow() async {
+    final prefs = await SharedPreferences.getInstance();
+    return isDue(lastShownMs: prefs.getInt(lastShownKey), now: DateTime.now());
+  }
+
+  static Future<void> markShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(lastShownKey, DateTime.now().millisecondsSinceEpoch);
+  }
 }
 
 class UpdateException implements Exception {

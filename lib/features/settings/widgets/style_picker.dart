@@ -106,6 +106,7 @@ String playerStyleLabel(PlayerStyle s) => switch (s) {
       PlayerStyle.vinyl => 'Vinyl',
       PlayerStyle.minimal => 'Minimal',
       PlayerStyle.lyricsStage => 'Lyrics',
+      PlayerStyle.custom => 'Custom',
     };
 
 class MiniStylePreview extends CustomPainter {
@@ -291,6 +292,23 @@ class PlayerStylePreview extends CustomPainter {
         canvas.drawRRect(r(12, h - 44, 30, h - 26, 4), art);
         canvas.drawRRect(r(36, h - 42, w * 0.7, h - 37), strong);
         controls(h - 15, n: 3);
+      case PlayerStyle.custom:
+        final slot = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = accent.withAlpha(150);
+        final card = Paint()..color = ink.withAlpha(18);
+        canvas.drawRRect(r(10, 14, w - 10, 14 + (w - 28) * 0.78, 9), art);
+        canvas.drawRRect(r(10, 14, w - 10, 14 + (w - 28) * 0.78, 9), slot);
+        final blockTop = 22 + (w - 28) * 0.78;
+        canvas.drawRRect(r(10, blockTop, w - 10, blockTop + 18, 6), card);
+        canvas.drawRRect(r(15, blockTop + 5, w * 0.62, blockTop + 10, 2), strong);
+        canvas.drawCircle(Offset(w - 17, blockTop + 9), 2.5, dot);
+        final sliderY = blockTop + 26;
+        canvas.drawRRect(r(10, sliderY, w - 10, sliderY + 14, 6), card);
+        canvas.drawRRect(r(15, sliderY + 6, w - 15, sliderY + 8, 1), line);
+        canvas.drawCircle(Offset(w * 0.44, sliderY + 7), 3, dot);
+        controls(h - 18, n: 3);
     }
   }
 

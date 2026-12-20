@@ -82,7 +82,7 @@ class _AnimatedCoverState extends ConsumerState<AnimatedCover> {
     _video = null;
     _ready = false;
     v?.removeListener(_onFrame);
-    unawaited(v?.dispose());
+    if (v != null) unawaited(v.dispose().catchError((_) {}));
   }
 
   Future<void> _resolve() async {
@@ -160,6 +160,7 @@ class _AnimatedCoverState extends ConsumerState<AnimatedCover> {
 
   /// Shown once the first frame is on screen, not merely when initialized.
   void _onFrame() {
+    if (!mounted) return;
     final v = _video;
     if (v == null || _ready) return;
     if (v.value.isInitialized && v.value.position > Duration.zero) {
@@ -173,9 +174,9 @@ class _AnimatedCoverState extends ConsumerState<AnimatedCover> {
     if (v == null || !v.value.isInitialized) return;
     final playing = ref.read(playerProvider).isPlaying;
     if (_visible && playing) {
-      if (!v.value.isPlaying) unawaited(v.play());
+      if (!v.value.isPlaying) unawaited(v.play().catchError((_) {}));
     } else if (v.value.isPlaying) {
-      unawaited(v.pause());
+      unawaited(v.pause().catchError((_) {}));
     }
   }
 

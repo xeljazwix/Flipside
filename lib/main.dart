@@ -102,8 +102,9 @@ class FlipsideApp extends ConsumerWidget {
         ? appearance.fixedAccent
         : dynamicAccent;
     NeuTheme.depth = appearance.depth;
+    ScreenShape.setHighRefresh(appearance.highRefresh);
     // Background tint / AMOLED: must be set before the themes are built.
-    NeuTheme.applyPalette(tint: appearance.tint, amoled: appearance.amoled);
+    NeuTheme.applyPalette(tint: appearance.tint, amoled: appearance.amoled, artwork: dynamicAccent);
 
     return MaterialApp.router(
       title: 'Flipside',

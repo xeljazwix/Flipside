@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/motion_source.dart';
+import 'custom_player_config.dart';
 import 'neumorphic_theme.dart';
+
+export 'custom_player_config.dart';
 
 enum PlayerBackground {
   blur,
@@ -26,6 +29,7 @@ enum PlayerStyle {
   vinyl,
   minimal,
   lyricsStage,
+  custom,
 }
 
 enum LiquidTarget {
@@ -106,7 +110,8 @@ class AppearanceSettings {
   final MiniPlayerStyle miniPlayerStyle;
   final PlayerStyle playerStyle;
 
-  /// Index into `NeuTheme.tints`.
+  /// Index into `NeuTheme.tints`, or `NeuTheme.artworkTint` to follow the
+  /// playing song's artwork.
   final int tint;
 
   final bool amoled;
@@ -127,6 +132,20 @@ class AppearanceSettings {
   /// Word-synced lyrics: words not sung yet are lighter and turn bold as
   /// they are sung.
   final bool lyricsWeight;
+
+  final bool showInlineLyrics;
+
+  final bool inlineLyricsSingleLine;
+
+  /// Keeps the screen at its highest refresh rate (120 Hz on most phones
+  /// that have it) instead of letting Android lower it.
+  final bool highRefresh;
+
+  final bool showVolumeBar;
+
+  final VolumeBarStyle volumeBarStyle;
+
+  final CustomPlayerConfig customPlayer;
 
   const AppearanceSettings({
     this.accentMode = AccentMode.dynamic,
@@ -157,6 +176,12 @@ class AppearanceSettings {
     this.lyricsDim = 0,
     this.lyricsGlow = true,
     this.lyricsWeight = true,
+    this.showInlineLyrics = true,
+    this.inlineLyricsSingleLine = false,
+    this.highRefresh = false,
+    this.showVolumeBar = true,
+    this.volumeBarStyle = VolumeBarStyle.neumorphic,
+    this.customPlayer = const CustomPlayerConfig(),
   });
 
   AppearanceSettings copyWith({
@@ -188,6 +213,12 @@ class AppearanceSettings {
     double? lyricsDim,
     bool? lyricsGlow,
     bool? lyricsWeight,
+    bool? showInlineLyrics,
+    bool? inlineLyricsSingleLine,
+    bool? highRefresh,
+    bool? showVolumeBar,
+    VolumeBarStyle? volumeBarStyle,
+    CustomPlayerConfig? customPlayer,
   }) =>
       AppearanceSettings(
         accentMode: accentMode ?? this.accentMode,
@@ -218,6 +249,12 @@ class AppearanceSettings {
         lyricsDim: lyricsDim ?? this.lyricsDim,
         lyricsGlow: lyricsGlow ?? this.lyricsGlow,
         lyricsWeight: lyricsWeight ?? this.lyricsWeight,
+        showInlineLyrics: showInlineLyrics ?? this.showInlineLyrics,
+        inlineLyricsSingleLine: inlineLyricsSingleLine ?? this.inlineLyricsSingleLine,
+        highRefresh: highRefresh ?? this.highRefresh,
+        showVolumeBar: showVolumeBar ?? this.showVolumeBar,
+        volumeBarStyle: volumeBarStyle ?? this.volumeBarStyle,
+        customPlayer: customPlayer ?? this.customPlayer,
       );
 }
 
@@ -280,6 +317,13 @@ class AppearanceNotifier extends StateNotifier<AppearanceSettings> {
       lyricsDim: (prefs.getDouble('${_p}lyricsDim') ?? 0).clamp(0.0, 0.8),
       lyricsGlow: prefs.getBool('${_p}lyricsGlow') ?? true,
       lyricsWeight: prefs.getBool('${_p}lyricsWeight') ?? true,
+      showInlineLyrics: prefs.getBool('${_p}showInlineLyrics') ?? true,
+      inlineLyricsSingleLine: prefs.getBool('${_p}inlineLyricsSingleLine') ?? false,
+      highRefresh: prefs.getBool('${_p}highRefresh') ?? false,
+      showVolumeBar: prefs.getBool('${_p}showVolumeBar') ?? true,
+      volumeBarStyle: VolumeBarStyle.values[(prefs.getInt('${_p}volumeBarStyle') ?? 0)
+          .clamp(0, VolumeBarStyle.values.length - 1)],
+      customPlayer: CustomPlayerConfig.decode(prefs.getString('${_p}customPlayer')),
     );
     if (mounted) state = s;
   }
@@ -314,6 +358,12 @@ class AppearanceNotifier extends StateNotifier<AppearanceSettings> {
     await prefs.setDouble('${_p}lyricsDim', state.lyricsDim);
     await prefs.setBool('${_p}lyricsGlow', state.lyricsGlow);
     await prefs.setBool('${_p}lyricsWeight', state.lyricsWeight);
+    await prefs.setBool('${_p}showInlineLyrics', state.showInlineLyrics);
+    await prefs.setBool('${_p}inlineLyricsSingleLine', state.inlineLyricsSingleLine);
+    await prefs.setBool('${_p}highRefresh', state.highRefresh);
+    await prefs.setBool('${_p}showVolumeBar', state.showVolumeBar);
+    await prefs.setInt('${_p}volumeBarStyle', state.volumeBarStyle.index);
+    await prefs.setString('${_p}customPlayer', state.customPlayer.encode());
   }
 
   void update(AppearanceSettings Function(AppearanceSettings) change) {

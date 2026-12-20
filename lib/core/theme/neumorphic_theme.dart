@@ -45,12 +45,27 @@ class NeuTheme {
 
   /// [amoled] makes the dark base pure black (shapes then come from the highlight
   /// edge alone).
-  static void applyPalette({required int tint, required bool amoled}) {
-    final t = tints[tint.clamp(0, tints.length - 1)];
-    lightBase = t.$2;
-    lightSurfaceVariant = darken(t.$2, 0.09);
-    darkBase = amoled ? const Color(0xFF000000) : t.$3;
-    darkSurfaceVariant = amoled ? const Color(0xFF141416) : darken(t.$3, 0.2);
+  static void applyPalette({required int tint, required bool amoled, Color? artwork}) {
+    final (light, dark) = tint == artworkTint && artwork != null
+        ? artworkBases(artwork)
+        : (tints[tint.clamp(0, tints.length - 1)].$2, tints[tint.clamp(0, tints.length - 1)].$3);
+    lightBase = light;
+    lightSurfaceVariant = darken(light, 0.09);
+    darkBase = amoled ? const Color(0xFF000000) : dark;
+    darkSurfaceVariant = amoled ? const Color(0xFF141416) : darken(dark, 0.2);
+  }
+
+  /// The tint setting's value for "follow the artwork", after the presets.
+  static int get artworkTint => tints.length;
+
+  /// Light and dark bases in the hue of [c], as soft as the presets: light
+  /// bases about 90% lightness and lightly saturated, dark bases about 10%.
+  static (Color, Color) artworkBases(Color c) {
+    final h = HSLColor.fromColor(c);
+    return (
+      HSLColor.fromAHSL(1, h.hue, (h.saturation * 0.35).clamp(0.10, 0.28), 0.90).toColor(),
+      HSLColor.fromAHSL(1, h.hue, (h.saturation * 0.45).clamp(0.12, 0.32), 0.10).toColor(),
+    );
   }
 
   static Color accentColor(BuildContext context) =>

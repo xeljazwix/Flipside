@@ -46,4 +46,28 @@ class AudioNative {
   /// value on listen, then every change (volume keys, the system slider).
   static Stream<int> get musicVolume =>
       _volumeEvents.receiveBroadcastStream().map((v) => (v as num).toInt());
+
+  static Future<({int value, int min, int max})?> getVolume() async {
+    try {
+      final r = await _channel.invokeMapMethod<String, dynamic>('getVolume');
+      if (r == null) return null;
+      return (
+        value: (r['value'] as num).toInt(),
+        min: (r['min'] as num).toInt(),
+        max: (r['max'] as num).toInt(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<int?> setVolume(double ratio) async {
+    try {
+      return await _channel.invokeMethod<int>('setVolume', {
+        'ratio': ratio.clamp(0.0, 1.0),
+      });
+    } catch (_) {
+      return null;
+    }
+  }
 }

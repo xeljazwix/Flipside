@@ -54,15 +54,15 @@ class FlipsideAudioHandler extends BaseAudioHandler
       return;
     }
 
+    final rawArt = track.largeThumbnail ?? track.thumbnailUrl;
+    final artUri = rawArt != null && rawArt.isNotEmpty ? Uri.tryParse(rawArt) : null;
     mediaItem.add(
       MediaItem(
         id: track.id,
         title: track.title,
         artist: track.artistName,
         duration: duration,
-        artUri: (track.largeThumbnail ?? track.thumbnailUrl) != null
-            ? Uri.parse(track.largeThumbnail ?? track.thumbnailUrl!)
-            : null,
+        artUri: artUri,
       ),
     );
   }

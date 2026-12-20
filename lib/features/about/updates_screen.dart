@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/networking/app_router.dart';
 import '../../core/support/app_info.dart';
 import '../../core/support/links.dart';
 import '../../core/support/updates.dart';
@@ -11,23 +12,94 @@ import '../../core/ui/kit/detail_scaffold.dart';
 import '../../core/ui/kit/motion.dart';
 import '../../core/ui/kit/sheets.dart';
 import '../../core/ui/kit/skeleton.dart';
+import '../../core/ui/kit/social_logo.dart';
 import '../../core/ui/widgets/neu_button.dart';
 import '../../core/ui/widgets/neu_container.dart';
 import '../../core/ui/widgets/neu_switch.dart';
 import '../sonar/widgets/sonar_message.dart' show SonarMarkdownView;
 import 'about_widgets.dart';
 
-/// Looks for a newer release a little after launch and offers it in a
-/// sheet. Quiet on any failure.
+enum UpdateSheetOutcome { dismissed, skipped, startedDownload }
+
+/// Runs startup sheets in strict sequence after the launch intro settles:
+/// 1. Post-update GitHub changelog for the newly installed version (once per upgrade).
+/// 2. Available update prompt (if enabled and newer version exists).
+/// 3. Every-3-days GitHub star + Discord community prompt, waiting until any
+///    update prompt is closed — and skipped when the user starts downloading an update.
 Future<void> checkForUpdateOnStart() async {
-  await Future<void>.delayed(const Duration(seconds: 6));
-  final release = await Updates.startupOffer(await AppInfo.load());
-  if (release != null) showUpdateSheet(release);
+  try {
+    await Future<void>.delayed(const Duration(milliseconds: 3500));
+    var info = await AppInfo.load();
+    if (info.version == '?') {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      info = await AppInfo.load();
+    }
+
+    // Fetch GitHub releases once so both the post-update changelog and the
+    // update offer share the same response without duplicate requests.
+    List<Release>? releases;
+    try {
+      releases = await Updates.fetch();
+    } catch (_) {
+      releases = null;
+    }
+
+    if (!await _waitForNavigator()) return;
+
+    // 1. Post-update "What's new" changelog for the version the user just installed.
+    final changelog = await Updates.postUpdateChangelog(
+      info,
+      cachedReleases: releases,
+    );
+    if (changelog != null) {
+      await Updates.markVersionSeen(info.version);
+      await showChangelogSheet(changelog);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+
+    // 2. Newer version available on GitHub.
+    final update = await Updates.startupOffer(
+      info,
+      cachedReleases: releases,
+    );
+    if (update != null && await _waitForNavigator()) {
+      final outcome = await showUpdateSheet(update);
+      // Do not show the community sheet on top of an in-progress download/install.
+      if (outcome == UpdateSheetOutcome.startedDownload) return;
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    }
+
+    // 3. Support & community sheet (GitHub star + Discord), once every 3 days.
+    if (await CommunityPrompt.shouldShow() && await _waitForNavigator()) {
+      await CommunityPrompt.markShown();
+      await showCommunitySheet();
+    }
+  } catch (e) {
+    debugPrint('[Updates] startup popups failed: $e');
+  }
 }
 
-void showUpdateSheet(Release release) {
-  showNeuSheet<void>((c) => _UpdateSheet(release: release));
+Future<bool> _waitForNavigator() async {
+  for (var i = 0; i < 16; i++) {
+    final ctx = AppRouter.navigatorContext;
+    if (ctx != null && ctx.mounted) return true;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+  return false;
 }
+
+Future<UpdateSheetOutcome> showUpdateSheet(Release release) async {
+  final result = await showNeuSheet<UpdateSheetOutcome>(
+    (c) => _UpdateSheet(release: release),
+  );
+  return result ?? UpdateSheetOutcome.dismissed;
+}
+
+Future<void> showChangelogSheet(Release release) =>
+    showNeuSheet<void>((c) => _ChangelogSheet(release: release));
+
+Future<void> showCommunitySheet() =>
+    showNeuSheet<void>((c) => const _CommunitySheet());
 
 class _UpdateSheet extends StatelessWidget {
   final Release release;
@@ -82,7 +154,8 @@ class _UpdateSheet extends StatelessWidget {
             height: 50,
             borderRadius: 25,
             onPressed: () {
-              Navigator.of(context).pop();
+              HapticFeedback.selectionClick();
+              Navigator.of(context).pop(UpdateSheetOutcome.startedDownload);
               openLink(context, release.downloadUrl);
             },
             child: Text(release.apkUrl != null ? 'Download update' : 'Open release page'),
@@ -94,7 +167,7 @@ class _UpdateSheet extends StatelessWidget {
                 child: NeuButton(
                   height: 44,
                   borderRadius: 22,
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: () => Navigator.of(context).pop(UpdateSheetOutcome.dismissed),
                   child: const Center(child: Text('Later')),
                 ),
               ),
@@ -105,12 +178,213 @@ class _UpdateSheet extends StatelessWidget {
                   borderRadius: 22,
                   onPressed: () {
                     Updates.skip(release);
-                    Navigator.of(context).pop();
+                    Navigator.of(context).pop(UpdateSheetOutcome.skipped);
                   },
                   child: const Center(child: Text('Skip this version')),
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChangelogSheet extends StatelessWidget {
+  final Release release;
+  const _ChangelogSheet({required this.release});
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = NeuTheme.accentColor(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: NeuTheme.insetDecoration(NeuTheme.surface(context), radius: 23),
+                child: Icon(Icons.new_releases_rounded, color: accent),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("WHAT'S NEW", style: NeuTheme.label(context)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Updated to ${release.versionLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NeuTheme.body(context, size: 18, weight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (release.notes.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Flexible(
+              child: Container(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.48),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                decoration: NeuTheme.insetDecoration(NeuTheme.surface(context), radius: 20),
+                child: SingleChildScrollView(
+                  child: SonarMarkdownView(text: release.notes, size: 13.5),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 18),
+          NeuButton.accent(
+            expanded: true,
+            height: 50,
+            borderRadius: 25,
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              Navigator.of(context).pop();
+            },
+            child: const Text('Got it'),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: Pressable(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                Navigator.of(context).pop();
+                openLink(context, release.pageUrl);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Text(
+                  'View full release on GitHub',
+                  style: NeuTheme.body(context, size: 13, weight: FontWeight.w600, color: accent),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CommunitySheet extends StatelessWidget {
+  const _CommunitySheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = NeuTheme.accentColor(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: NeuTheme.insetDecoration(NeuTheme.surface(context), radius: 23),
+                child: Breathing(
+                  child: Icon(Icons.star_rounded, color: accent, size: 24),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('SUPPORT FLIPSIDE', style: NeuTheme.label(context)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Enjoying Flipside?',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NeuTheme.body(context, size: 18, weight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Flipside is free and open source. Leaving a star on GitHub helps '
+            'more people find it, and our Discord is the best place to chat, '
+            'share ideas, or get help.',
+            style: NeuTheme.caption(context, size: 13.5).copyWith(height: 1.45),
+          ),
+          const SizedBox(height: 18),
+          NeuButton.accent(
+            expanded: true,
+            height: 50,
+            borderRadius: 25,
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              Navigator.of(context).pop();
+              openLink(context, Links.repoUrl);
+            },
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SocialLogo(
+                    social: Social.github,
+                    size: 18,
+                    color: NeuTheme.onAccentColor(context),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text('Star on GitHub'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          NeuButton(
+            expanded: true,
+            height: 48,
+            borderRadius: 24,
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              Navigator.of(context).pop();
+              openLink(context, Links.discord);
+            },
+            child: const Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SocialLogo(social: Social.discord, size: 18),
+                  SizedBox(width: 10),
+                  Text('Join Discord community'),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Center(
+            child: Pressable(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                Navigator.of(context).pop();
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Text(
+                  'Maybe later',
+                  style: NeuTheme.caption(context, size: 13),
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -153,7 +427,7 @@ class UpdatesScreen extends ConsumerWidget {
               AboutRow(
                 leading: const AboutIcon(Icons.autorenew_rounded),
                 title: 'Check when Flipside starts',
-                subtitle: 'Look for a new version about once a day',
+                subtitle: 'Look for a new version on GitHub at launch',
                 onTap: () {
                   HapticFeedback.selectionClick();
                   ref.read(checkOnStartProvider.notifier).set(!onStart);

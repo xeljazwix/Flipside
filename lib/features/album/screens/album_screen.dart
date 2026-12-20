@@ -10,6 +10,7 @@ import '../../../core/player/player_provider.dart';
 import '../../../core/theme/neumorphic_theme.dart';
 import '../../../core/ui/kit/common.dart';
 import '../../../core/ui/kit/detail_scaffold.dart';
+import '../../../core/ui/kit/lossless_icon.dart';
 import '../../../core/ui/kit/media_card.dart';
 import '../../../core/ui/kit/motion.dart';
 import '../../../core/ui/kit/sheets.dart';
@@ -164,6 +165,7 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
               Text(meta,
                   textAlign: TextAlign.center,
                   style: NeuTheme.caption(context, size: 13)),
+              AlbumLosslessBadge(albumKey: 'yt:${a.id}', tracks: a.tracks),
             ],
             description: a.description,
             actions: CollectionActions(

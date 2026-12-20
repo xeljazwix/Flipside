@@ -3,14 +3,19 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/audio_addon.dart';
 import '../api/stream_service.dart';
 import 'eq_profiles.dart';
 
+export '../api/audio_addon.dart';
 export 'eq_profiles.dart';
 
 enum Normalization { off, quiet, normal, loud }
 
 enum NotiButton { none, like, shuffle, repeat, rewind, forward, close }
+
+/// How Android 14+ USB bit-perfect playback chooses a DAC mixer sample rate.
+enum UsbSampleRateMode { matchTrack, highest }
 
 const kBoostMaxDb = 12.0;
 
@@ -81,6 +86,28 @@ class PlaybackSettings {
 
   final bool jiosaavnEnabled;
 
+  /// User-configured HTTP audio add-ons (manifest.json / search / stream).
+  final List<AudioAddon> audioAddons;
+
+  /// Priority order for audio sources: `'addon:<id>'`, `'jiosaavn'`, `'youtube'`.
+  final List<String> audioSourceOrder;
+
+  /// Android 14+ bit-perfect USB mixer behavior (`MIXER_BEHAVIOR_BIT_PERFECT`).
+  final bool usbBitPerfect;
+
+  /// Bypass EQ, bass, stereo width, boost and normalization while playing to a USB DAC.
+  final bool usbBypassFx;
+
+  /// Preferred USB DAC sample rate strategy when bit-perfect mode is on.
+  final UsbSampleRateMode usbSampleRateMode;
+
+  /// Keep app volume at full scale on USB DACs so hardware volume controls level.
+  final bool usbFixedVolume;
+
+  /// Preserve multichannel Dolby Atmos / Spatial Audio on supported devices
+  /// by bypassing Flipside's 2-channel stereo DynamicsProcessing chain.
+  final bool dolbyEnabled;
+
   /// Whether swiping Flipside away from the recent apps also stops the
   /// music and shuts the app down. When off, music that is playing keeps
   /// playing; a paused or closed player always shuts down.
@@ -113,8 +140,21 @@ class PlaybackSettings {
     this.notiLeft = NotiButton.like,
     this.notiRight = NotiButton.shuffle,
     this.jiosaavnEnabled = true,
+    this.audioAddons = const [],
+    this.audioSourceOrder = const [
+      AudioAddonParser.kSourceJioSaavn,
+      AudioAddonParser.kSourceYouTube,
+    ],
+    this.usbBitPerfect = false,
+    this.usbBypassFx = false,
+    this.usbSampleRateMode = UsbSampleRateMode.matchTrack,
+    this.usbFixedVolume = false,
+    this.dolbyEnabled = false,
     this.stopOnSwipe = false,
   });
+
+  List<String> get normalizedSourceOrder =>
+      AudioAddonParser.normalizeOrder(audioSourceOrder, audioAddons);
 
   bool get hasEffects =>
       (eqEnabled && eqBands.any((g) => g != 0)) || bass > 0.001 || width > 0.001;
@@ -146,6 +186,13 @@ class PlaybackSettings {
     NotiButton? notiLeft,
     NotiButton? notiRight,
     bool? jiosaavnEnabled,
+    List<AudioAddon>? audioAddons,
+    List<String>? audioSourceOrder,
+    bool? usbBitPerfect,
+    bool? usbBypassFx,
+    UsbSampleRateMode? usbSampleRateMode,
+    bool? usbFixedVolume,
+    bool? dolbyEnabled,
     bool? stopOnSwipe,
   }) =>
       PlaybackSettings(
@@ -175,6 +222,13 @@ class PlaybackSettings {
         notiLeft: notiLeft ?? this.notiLeft,
         notiRight: notiRight ?? this.notiRight,
         jiosaavnEnabled: jiosaavnEnabled ?? this.jiosaavnEnabled,
+        audioAddons: audioAddons ?? this.audioAddons,
+        audioSourceOrder: audioSourceOrder ?? this.audioSourceOrder,
+        usbBitPerfect: usbBitPerfect ?? this.usbBitPerfect,
+        usbBypassFx: usbBypassFx ?? this.usbBypassFx,
+        usbSampleRateMode: usbSampleRateMode ?? this.usbSampleRateMode,
+        usbFixedVolume: usbFixedVolume ?? this.usbFixedVolume,
+        dolbyEnabled: dolbyEnabled ?? this.dolbyEnabled,
         stopOnSwipe: stopOnSwipe ?? this.stopOnSwipe,
       );
 }
@@ -202,6 +256,8 @@ class PlaybackSettingsNotifier extends StateNotifier<PlaybackSettings> {
 
     const d = PlaybackSettings();
     final bands = p.getString('${_p}eqBands')?.split(',').map(double.tryParse).toList();
+    final addons = AudioAddon.decodeList(p.getString('${_p}audioAddons'));
+    final savedOrder = p.getStringList('${_p}audioSourceOrder') ?? d.audioSourceOrder;
     state = PlaybackSettings(
       crossfade: p.getDouble('${_p}crossfade') ?? d.crossfade,
       smartCrossfade: p.getBool('${_p}smartCrossfade') ?? d.smartCrossfade,
@@ -233,6 +289,17 @@ class PlaybackSettingsNotifier extends StateNotifier<PlaybackSettings> {
       notiLeft: pick(NotiButton.values, 'notiLeft', d.notiLeft),
       notiRight: pick(NotiButton.values, 'notiRight', d.notiRight),
       jiosaavnEnabled: p.getBool('${_p}jiosaavnEnabled') ?? d.jiosaavnEnabled,
+      audioAddons: addons,
+      audioSourceOrder: AudioAddonParser.normalizeOrder(savedOrder, addons),
+      usbBitPerfect: p.getBool('${_p}usbBitPerfect') ?? d.usbBitPerfect,
+      usbBypassFx: p.getBool('${_p}usbBypassFx') ?? d.usbBypassFx,
+      usbSampleRateMode: pick(
+        UsbSampleRateMode.values,
+        'usbSampleRateMode',
+        d.usbSampleRateMode,
+      ),
+      usbFixedVolume: p.getBool('${_p}usbFixedVolume') ?? d.usbFixedVolume,
+      dolbyEnabled: p.getBool('${_p}dolbyEnabled') ?? d.dolbyEnabled,
       stopOnSwipe: p.getBool('${_p}stopOnSwipe') ?? d.stopOnSwipe,
     );
   }
@@ -267,6 +334,13 @@ class PlaybackSettingsNotifier extends StateNotifier<PlaybackSettings> {
       p.setInt('${_p}notiLeft', s.notiLeft.index),
       p.setInt('${_p}notiRight', s.notiRight.index),
       p.setBool('${_p}jiosaavnEnabled', s.jiosaavnEnabled),
+      p.setString('${_p}audioAddons', AudioAddon.encodeList(s.audioAddons)),
+      p.setStringList('${_p}audioSourceOrder', s.normalizedSourceOrder),
+      p.setBool('${_p}usbBitPerfect', s.usbBitPerfect),
+      p.setBool('${_p}usbBypassFx', s.usbBypassFx),
+      p.setInt('${_p}usbSampleRateMode', s.usbSampleRateMode.index),
+      p.setBool('${_p}usbFixedVolume', s.usbFixedVolume),
+      p.setBool('${_p}dolbyEnabled', s.dolbyEnabled),
       p.setBool('${_p}stopOnSwipe', s.stopOnSwipe),
     ]);
   }
@@ -382,6 +456,53 @@ bool nameTaken(String name, {String? except}) {
     }
     update((s) => s);
     return added;
+  }
+
+  void upsertAddon(AudioAddon addon) {
+    update((s) {
+      final idx = s.audioAddons.indexWhere((a) => a.id == addon.id);
+      final list = [...s.audioAddons];
+      if (idx >= 0) {
+        list[idx] = addon;
+      } else {
+        list.add(addon);
+      }
+      final order = AudioAddonParser.normalizeOrder(s.audioSourceOrder, list);
+      return s.copyWith(audioAddons: list, audioSourceOrder: order);
+    });
+  }
+
+  void removeAddon(String id) {
+    update((s) {
+      final list = s.audioAddons.where((a) => a.id != id).toList();
+      final order = AudioAddonParser.normalizeOrder(s.audioSourceOrder, list);
+      return s.copyWith(audioAddons: list, audioSourceOrder: order);
+    });
+  }
+
+  void toggleAddon(String id, bool enabled) {
+    update((s) => s.copyWith(
+          audioAddons: [
+            for (final a in s.audioAddons)
+              if (a.id == id) a.copyWith(enabled: enabled) else a,
+          ],
+        ));
+  }
+
+  void setAddonQuality(String id, String quality) {
+    update((s) => s.copyWith(
+          audioAddons: [
+            for (final a in s.audioAddons)
+              if (a.id == id) a.copyWith(selectedQuality: quality) else a,
+          ],
+        ));
+  }
+
+  void reorderAudioSources(int oldIndex, int newIndex) {
+    update((s) {
+      final order = AudioAddonParser.reorder(s.normalizedSourceOrder, oldIndex, newIndex);
+      return s.copyWith(audioSourceOrder: order);
+    });
   }
 }
 

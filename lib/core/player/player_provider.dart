@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/settings/providers/settings_provider.dart';
 import '../api/animated_artwork.dart';
+import '../api/audio_addon_service.dart';
 import '../api/jiosaavn_service.dart';
 import '../api/music_cache.dart';
 import '../api/playback_reporter.dart';
@@ -310,6 +311,30 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   Duration _lastSavedPosition = Duration.zero;
 
+  void _safePlay(_Deck d) {
+    unawaited(d.player.play().catchError((Object e) {
+      debugPrint('[Player] deck ${d.id} play error: $e');
+    }));
+  }
+
+  void _safePause(_Deck d) {
+    unawaited(d.player.pause().catchError((Object e) {
+      debugPrint('[Player] deck ${d.id} pause error: $e');
+    }));
+  }
+
+  void _safeSeek(_Deck d, Duration pos) {
+    unawaited(d.player.seek(pos).catchError((Object e) {
+      debugPrint('[Player] deck ${d.id} seek error: $e');
+    }));
+  }
+
+  void _safeSetVolume(_Deck d, double v) {
+    unawaited(d.player.setVolume(v).catchError((Object e) {
+      debugPrint('[Player] deck ${d.id} setVolume error: $e');
+    }));
+  }
+
   void _listen(_Deck d) {
     final p = d.player;
     var lastRaw = Duration.zero;
@@ -320,6 +345,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             maxPeriod: const Duration(milliseconds: 100),
           )
           .listen((position) {
+        if (!mounted) return;
         final step = position - lastRaw;
         lastRaw = position;
         if (!_isLive(d)) return;
@@ -348,22 +374,29 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           _saveSession();
         }
         _checkTransition(d, position);
+      }, onError: (Object e) {
+        debugPrint('[Player] position stream error: $e');
       }),
       p.durationStream.listen((duration) {
-        if (duration == null) return;
+        if (!mounted || duration == null) return;
         d.duration = duration;
         if (!_isLive(d) || duration <= Duration.zero) return;
         state = state.copyWith(duration: duration);
         _updateAudioHandler();
+      }, onError: (Object e) {
+        debugPrint('[Player] duration stream error: $e');
       }),
       p.playingStream.listen((playing) {
-        if (!_isLive(d)) return;
+        if (!mounted || !_isLive(d)) return;
         state = state.copyWith(isPlaying: playing, isLoading: false);
         _updateAudioHandler();
         if (!playing) _saveSession();
         _armIdle(playing);
+      }, onError: (Object e) {
+        debugPrint('[Player] playing stream error: $e');
       }),
       p.processingStateStream.listen((processing) {
+        if (!mounted) return;
         if (processing == ja.ProcessingState.completed) {
           _onCompleted(d);
           return;
@@ -373,37 +406,44 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         if (buffering == state.isBuffering) return;
         state = state.copyWith(isBuffering: buffering);
         _updateAudioHandler();
+      }, onError: (Object e) {
+        debugPrint('[Player] processing stream error: $e');
       }),
       p.androidAudioSessionIdStream.listen((session) {
+        if (!mounted) return;
         d.session = session;
         _applyVolume(d);
+      }, onError: (Object e) {
+        debugPrint('[Player] session id stream error: $e');
       }),
       p.errorStream.listen((error) {
-        if (!_isLive(d)) return;
+        if (!mounted || !_isLive(d)) return;
         final failed = d.stream;
         final track = state.currentTrack;
         if (failed != null &&
-            failed.source == 'jiosaavn' &&
             track != null &&
-            track.id == d.trackId) {
-          unawaited(_fallbackToYouTube(d, track, failed.url));
+            track.id == d.trackId &&
+            !_failedSources.contains(failed.source)) {
+          unawaited(_fallbackFromSource(d, track, failed));
           return;
         }
         state = state.copyWith(isLoading: false, error: 'Playback error: ${error.message ?? error.code}');
         _updateAudioHandler();
+      }, onError: (Object e) {
+        debugPrint('[Player] error stream error: $e');
       }),
     ]);
   }
 
   void _onCompleted(_Deck d) {
-    if (!_isLive(d)) return; // a deck that was faded out or replaced
+    if (!mounted || !_isLive(d)) return; // a deck that was faded out or replaced
     if (sleepAfterSong) {
       _sleepAtEnd(d);
       return;
     }
     if (state.repeatMode == RepeatMode.one) {
-      unawaited(d.player.seek(_trimmedStart(d)));
-      unawaited(d.player.play());
+      _safeSeek(d, _trimmedStart(d));
+      _safePlay(d);
       return;
     }
     unawaited(skipNext(auto: true));
@@ -443,7 +483,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
     if (state.repeatMode == RepeatMode.one) {
       if (trimmed && remaining <= const Duration(milliseconds: 150)) {
-        unawaited(d.player.seek(_trimmedStart(d)));
+        _safeSeek(d, _trimmedStart(d));
       }
       return;
     }
@@ -480,18 +520,39 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     return null;
   }
 
-/// Pushes a deck's effective gain to the player. What moves (user volume,
+  bool _usbActive = false;
+  bool _dolbySupportedOnDevice = false;
+
+  bool get _usbBypassFxActive =>
+      _usbActive && (_pb.usbBypassFx || _pb.usbBitPerfect);
+
+  bool get _usbFixedVolActive =>
+      _usbActive && (_pb.usbFixedVolume || _pb.usbBitPerfect);
+
+  bool _dolbyBypassFor(_Deck d) {
+    final isDolbyStream = d.stream?.isDolby == true;
+    return _dolbySupportedOnDevice && (_pb.dolbyEnabled || isDolbyStream);
+  }
+
+  /// Pushes a deck's effective gain to the player. What moves (user volume,
   /// ducking, fades, the sleep fade) is the player's linear volume. What
   /// stays put for a track (normalization, effect headroom, audio boost) is
   /// the native effect chain's input gain when the chain runs, since the
   /// player's volume cannot go above 1; otherwise it joins the volume.
   void _applyVolume(_Deck d) {
-    final moving = (state.volume * _duck * d.fade * _sleepGain).clamp(0.0, 1.0);
+    if (!mounted) return;
+    final userVol = _usbFixedVolActive ? 1.0 : state.volume;
+    final moving = (userVol * _duck * d.fade * _sleepGain).clamp(0.0, 1.0);
+    if (_usbBypassFxActive || _dolbyBypassFor(d)) {
+      _syncFx(d, 0, forceBypass: true);
+      _safeSetVolume(d, moving.toDouble());
+      return;
+    }
     final fixedDb = _fixedGainDb(d);
     final v = _syncFx(d, fixedDb)
         ? moving
         : (moving * math.pow(10, fixedDb / 20)).clamp(0.0, 1.0);
-    unawaited(d.player.setVolume(v.toDouble()));
+    _safeSetVolume(d, v.toDouble());
   }
 
   double _fixedGainDb(_Deck d) {
@@ -529,6 +590,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     final sw = Stopwatch()..start();
     final f = shape ?? (t) => t;
     d.fadeTimer = Timer.periodic(const Duration(milliseconds: 16), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       final t = (sw.elapsedMicroseconds / duration.inMicroseconds).clamp(0.0, 1.0);
       d.fade = from + (to - from) * f(t);
       _applyVolume(d);
@@ -555,14 +620,14 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       d.fadeTimer = null;
       d.fade = 0;
       _applyVolume(d);
-      unawaited(d.player.pause());
+      _safePause(d);
       return;
     }
     final epoch = d.epoch;
     _ramp(d, 0, fade, shape: _easeOut, done: () {
       Future.delayed(_outputLatency, () {
         // Not if the deck was loaded or started again meanwhile.
-        if (d.epoch == epoch && !_isLive(d)) unawaited(d.player.pause());
+        if (mounted && d.epoch == epoch && !_isLive(d)) _safePause(d);
       });
     });
   }
@@ -609,9 +674,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _fxVersion++;
   }
 
-  bool _syncFx(_Deck d, double fixedDb) {
+  bool _syncFx(_Deck d, double fixedDb, {bool forceBypass = false}) {
     final session = d.session;
-    final want = _fxSupported &&
+    final want = !forceBypass &&
+        _fxSupported &&
         session != null &&
         session > 0 &&
         (_chainOn(_pb) || fixedDb > 0.05);
@@ -674,13 +740,46 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (prev.notiLeft != next.notiLeft || prev.notiRight != next.notiRight) {
       _updateAudioHandler();
     }
+    if (prev.usbBitPerfect != next.usbBitPerfect ||
+        prev.usbSampleRateMode != next.usbSampleRateMode) {
+      _syncUsbDac();
+    }
     if (!prev.hideExplicit && next.hideExplicit) _dropExplicitUpcoming();
     if (!next.resumeSession) unawaited(_clearSession());
   }
 
-/// Incremented on every [playTrack]; a stream that resolves after the
+  void onAudioOutput(AudioOutputState? prev, AudioOutputState next) {
+    final usbNow = next.isUsbActive;
+    final dolbyNow = next.dolby.supported;
+    final usbChanged = usbNow != _usbActive;
+    final dolbyChanged = dolbyNow != _dolbySupportedOnDevice;
+    _usbActive = usbNow;
+    _dolbySupportedOnDevice = dolbyNow;
+    if (usbChanged || dolbyChanged) {
+      _applyVolumes();
+    }
+    if (usbChanged) {
+      _syncUsbDac();
+    }
+  }
+
+  void _syncUsbDac([StreamResult? stream]) {
+    final active = stream ?? state.activeStream;
+    unawaited(AudioOutputActions.configureUsbDac(
+      enabled: _pb.usbBitPerfect,
+      matchSampleRate: _pb.usbSampleRateMode == UsbSampleRateMode.matchTrack,
+      targetSampleRate: active?.sampleRate,
+      targetBitDepth: active?.bitDepth,
+    ));
+  }
+
+  /// Incremented on every [playTrack]; a stream that resolves after the
   /// user already moved on to another track is discarded.
   int _playGeneration = 0;
+
+  /// Sources that have already failed for the current [_playGeneration], so
+  /// mid-playback fallbacks walk the priority list without looping back.
+  final Set<String> _failedSources = {};
 
   String? _radioContinuation;
   String? _radioPlaylistId;
@@ -703,6 +802,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }) async {
     var track = requested;
     final gen = ++_playGeneration;
+    _failedSources.clear();
     _restorePending = null;
     // Skipped while an end-of-song sleep fade was running: the next song
     // starts at full volume (it is the one the timer now waits for).
@@ -748,7 +848,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if ((incoming.trackId != track.id || !incoming.ready) && incoming.fadeTimer != null) {
       incoming.fadeTimer!.cancel();
       incoming.fadeTimer = null;
-      unawaited(incoming.player.pause());
+      _safePause(incoming);
     }
 
     // Spotify tracks play as their YouTube Music match (Spotify audio is
@@ -756,7 +856,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     // likes, lyrics and history all work on a YouTube id.
     if (track.isSpotify) {
       final match = await SpotifyMatcher.instance.resolve(track);
-      if (gen != _playGeneration) return;
+      if (!mounted || gen != _playGeneration) return;
       if (match == null) {
         state = state.copyWith(isLoading: false, error: 'Not found on YouTube Music');
         // Move on instead of stopping a whole Spotify playlist, but stop
@@ -764,7 +864,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         _unmatchedStreak++;
         if (_unmatchedStreak < state.queue.length) {
           unawaited(Future.delayed(const Duration(seconds: 1), () {
-            if (gen == _playGeneration && _nextIndex() != null) unawaited(skipNext());
+            if (mounted && gen == _playGeneration && _nextIndex() != null) unawaited(skipNext());
           }));
         }
         return;
@@ -782,7 +882,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (YouTubeMusicService.isVideoTrack(track)) {
       final requestedVideo = track;
       final song = await _songVersion(track);
-      if (gen != _playGeneration) return;
+      if (!mounted || gen != _playGeneration) return;
       if (song != null) {
         track = song;
         state = state.copyWith(currentTrack: track, queue: _replaceInQueue(requestedVideo, track));
@@ -799,17 +899,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         // Debounce bursts of skips: only the track the user lands on is
         // resolved and handed to the player.
         if (!auto) await Future.delayed(const Duration(milliseconds: 200));
-        if (gen != _playGeneration) return;
+        if (!mounted || gen != _playGeneration) return;
         final stream = await _extract(track);
-        if (gen != _playGeneration) return; // user skipped meanwhile
+        if (!mounted || gen != _playGeneration) return; // user skipped meanwhile
         if (stream == null) {
           state = state.copyWith(isLoading: false, error: 'Could not load this track');
           return;
         }
         if (!await _load(incoming, track, stream, gen)) return;
-        unawaited(_analyze(incoming, track, stream, late: true));
+        unawaited(_analyze(incoming, track, incoming.stream ?? stream, late: true));
       }
-      if (gen != _playGeneration) return;
+      if (!mounted || gen != _playGeneration) return;
       await _start(
         incoming,
         outgoing: auto && blend > Duration.zero ? outgoing : null,
@@ -820,10 +920,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         startAt: startAt,
       );
     } catch (e) {
-      if (gen != _playGeneration) return;
+      if (!mounted || gen != _playGeneration) return;
       state = state.copyWith(isLoading: false, error: 'Playback error: $e');
     }
 
+    if (!mounted) return;
     _prefetchRadioIfNeeded();
     _saveSession();
   }
@@ -835,6 +936,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     Duration fadeIn = Duration.zero,
     Duration? startAt,
   }) async {
+    if (!mounted) return;
     final gen = _playGeneration;
     _active = d.id;
     d.gen = gen;
@@ -862,21 +964,36 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     d.fade = fadeIn > Duration.zero ? 0 : 1;
     _applyVolume(d);
     final at = startAt ?? _trimmedStart(d);
-    if (at > Duration.zero) await d.player.seek(at);
-    if (gen != _playGeneration) return;
+    if (at > Duration.zero) {
+      try {
+        await d.player.seek(at);
+      } catch (e) {
+        debugPrint('[Player] seek on start failed: $e');
+      }
+    }
+    if (!mounted || gen != _playGeneration) return;
     // just_audio's play() completes only when playback stops.
-    unawaited(d.player.play());
+    _safePlay(d);
     if (fadeIn > Duration.zero) _ramp(d, 1, fadeIn, shape: _easeIn);
     if (outgoing != null) _retire(outgoing, fade: blend);
 
     final stream = d.stream;
+    if (_pb.usbBitPerfect && _usbActive) _syncUsbDac(stream);
     if (stream != null && (!stream.isLocalFile || stream.isCached)) {
       unawaited(PlaybackReporter.instance.start(d.trackId!, playlistId: _radioPlaylistId));
     }
     if (stream != null && !stream.isLocalFile) _cache(d.trackId!, stream);
   }
 
-  Future<bool> _load(_Deck d, FlipTrack track, StreamResult stream, int? gen) async {
+  Future<bool> _load(
+    _Deck d,
+    FlipTrack track,
+    StreamResult stream,
+    int? gen, {
+    Set<String> skipSources = const {},
+    bool allowFallback = true,
+    bool isPreload = false,
+  }) async {
     d.epoch++;
     d.fadedOut = false;
     d.ready = false;
@@ -887,26 +1004,56 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     d.duration = Duration.zero;
     d.norm = _normGain(stream.loudnessDb);
     _applyVolume(d);
+
+    Future<bool> tryNextSource() async {
+      if (!mounted || (gen != null && gen != _playGeneration)) return false;
+      if (stream.source == 'jiosaavn') {
+        JioSaavnService.instance.markFailed(stream.url);
+      } else if (stream.isAddon) {
+        AudioAddonService.instance.markFailed(stream.url);
+      }
+      final nextSkip = {...skipSources, stream.source};
+      if (!isPreload && gen == _playGeneration) _failedSources.add(stream.source);
+      final fallback = await _extract(track, skipSources: nextSkip);
+      if (!mounted || (gen != null && gen != _playGeneration)) return false;
+      if (fallback == null) {
+        if (!isPreload && gen == _playGeneration) {
+          state = state.copyWith(isLoading: false, error: 'Could not load this track');
+          _updateAudioHandler();
+        }
+        return false;
+      }
+      return _load(
+        d,
+        track,
+        fallback,
+        gen,
+        skipSources: nextSkip,
+        allowFallback: allowFallback,
+        isPreload: isPreload,
+      );
+    }
+
     // Attach the extraction headers (User-Agent / Referer / Cookie).
     // googlevideo.com answers 403 when the media request headers do not
     // match the identity that was used to mint the stream URL.
     final url = stream.url;
+    final uri = url.startsWith('file://') ? Uri.file(url.substring(7)) : Uri.tryParse(url);
+    if (uri == null) {
+      return allowFallback ? tryNextSource() : false;
+    }
     final source = ja.AudioSource.uri(
-      url.startsWith('file://') ? Uri.file(url.substring(7)) : Uri.parse(url),
+      uri,
       headers: stream.isLocalFile || stream.headers.isEmpty ? null : stream.headers,
     );
     try {
       final ok = await _openSerial(d, source, gen);
       if (ok && d.trackId == track.id) d.ready = true;
       return ok && d.ready;
-    } on ja.PlayerException {
-      if (gen != null && gen != _playGeneration) return false;
-      if (stream.source == 'jiosaavn') {
-        JioSaavnService.instance.markFailed(url);
-        final fallback = await _extract(track, allowJioSaavn: false);
-        if (fallback == null || (gen != null && gen != _playGeneration)) return false;
-        return _load(d, track, fallback, gen);
-      }
+    } on ja.PlayerException catch (e) {
+      debugPrint('[Player] source ${stream.source} failed to open: $e');
+      if (!mounted || (gen != null && gen != _playGeneration)) return false;
+      if (allowFallback) return tryNextSource();
       rethrow;
     }
   }
@@ -946,7 +1093,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       final start = _trimmedStart(d);
       if (start > Duration.zero &&
           state.position < start - const Duration(milliseconds: 200)) {
-        unawaited(d.player.seek(start));
+        _safeSeek(d, start);
       }
     }
   }
@@ -983,12 +1130,14 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (stream == null || gen != _playGeneration || !identical(d, _other)) return;
       d.fade = 0;
       _applyVolume(d);
-      if (!await _load(d, track, stream, gen)) return;
+      if (!await _load(d, track, stream, gen, isPreload: true)) return;
       final look = _ref.read(appearanceProvider);
       if (look.animatedArtwork && (_metered != true || look.animatedArtworkOnMobile)) {
         unawaited(AnimatedArtworkService.instance.prefetch(
           track,
-          tall: look.playerStyle == PlayerStyle.immersive,
+          tall: look.playerStyle == PlayerStyle.immersive ||
+              (look.playerStyle == PlayerStyle.custom &&
+                  look.customPlayer.artworkStyle == CustomArtworkStyle.fullBleed),
           lite: _metered == true,
           sources: look.motionSources,
           artistFallback: look.artistMotionFallback,
@@ -1040,6 +1189,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   Future<StreamResult?> _extract(
     FlipTrack track, {
     bool allowJioSaavn = true,
+    Set<String> skipSources = const {},
   }) async {
     final pb = _pb;
     return StreamService.instance.extractStream(
@@ -1051,28 +1201,122 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       duration: track.duration,
       explicit: !pb.hideExplicit,
       jiosaavnEnabled: allowJioSaavn && pb.jiosaavnEnabled,
+      audioAddons: pb.audioAddons,
+      sourceOrder: pb.normalizedSourceOrder,
+      skipSources: skipSources,
     );
   }
 
-  Future<void> _fallbackToYouTube(
+  /// Resolves every configured source that has the currently playing track
+  /// for the session-only source switcher inside the audio pipeline sheet.
+  Future<List<StreamResult>> findCurrentTrackSources() async {
+    final track = state.currentTrack;
+    if (track == null) return const [];
+    final pb = _pb;
+    final q = await _quality();
+    final ytQuality = (q == AudioQuality.lossless || q == AudioQuality.max)
+        ? AudioQuality.best
+        : q;
+    return StreamService.instance.findAvailableSources(
+      track.id,
+      youtubeQuality: ytQuality,
+      title: track.title,
+      artist: track.artistName,
+      artists: track.artists.map((a) => a.name).toList(),
+      duration: track.duration,
+      explicit: !pb.hideExplicit,
+      audioAddons: pb.audioAddons,
+      sourceOrder: pb.normalizedSourceOrder,
+    );
+  }
+
+  /// Switches the currently playing track to [chosen] at the current position
+  /// without modifying any default quality or source priority settings.
+  Future<bool> switchSessionSource(StreamResult chosen) async {
+    final track = state.currentTrack;
+    if (track == null || !mounted) return false;
+    final gen = ++_playGeneration;
+    _failedSources.clear();
+    final resumeAt = state.position;
+    final wasPlaying = state.isPlaying;
+    final outgoing = _cur;
+    final incoming = _other;
+
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      if (!await _load(incoming, track, chosen, gen, allowFallback: false)) {
+        if (mounted && gen == _playGeneration) {
+          state = state.copyWith(isLoading: false);
+        }
+        return false;
+      }
+      if (!mounted || gen != _playGeneration) return false;
+
+      if (wasPlaying) {
+        await _start(
+          incoming,
+          outgoing: outgoing,
+          blend: const Duration(milliseconds: 220),
+          fadeIn: const Duration(milliseconds: 220),
+          startAt: resumeAt,
+        );
+      } else {
+        _active = incoming.id;
+        incoming.gen = gen;
+        incoming.epoch++;
+        incoming.fade = 1;
+        _applyVolume(incoming);
+        if (resumeAt > Duration.zero) {
+          try {
+            await incoming.player.seek(resumeAt);
+          } catch (_) {}
+        }
+        _retire(outgoing);
+        if (!mounted || gen != _playGeneration) return false;
+        state = state.copyWith(
+          isLoading: false,
+          isBuffering: false,
+          activeStream: chosen,
+          duration: incoming.duration > Duration.zero ? incoming.duration : state.duration,
+        );
+        _updateAudioHandler();
+        if (_pb.usbBitPerfect && _usbActive) _syncUsbDac(chosen);
+      }
+      return true;
+    } catch (e) {
+      debugPrint('[Player] session source switch failed: $e');
+      if (mounted && gen == _playGeneration) {
+        state = state.copyWith(isLoading: false);
+      }
+      return false;
+    }
+  }
+
+  Future<void> _fallbackFromSource(
     _Deck d,
     FlipTrack track,
-    String failedUrl,
+    StreamResult failed,
   ) async {
-    JioSaavnService.instance.markFailed(failedUrl);
+    if (failed.source == 'jiosaavn') {
+      JioSaavnService.instance.markFailed(failed.url);
+    } else if (failed.isAddon) {
+      AudioAddonService.instance.markFailed(failed.url);
+    }
     final gen = d.gen;
     if (gen != _playGeneration || !mounted) return;
+    _failedSources.add(failed.source);
     final resumeAt = state.position;
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final fallback = await _extract(track, allowJioSaavn: false);
+      final skip = Set<String>.from(_failedSources);
+      final fallback = await _extract(track, skipSources: skip);
       if (gen != _playGeneration || !mounted) return;
       if (fallback == null) {
         state = state.copyWith(isLoading: false, error: 'Could not load this track');
         _updateAudioHandler();
         return;
       }
-      if (!await _load(d, track, fallback, gen)) return;
+      if (!await _load(d, track, fallback, gen, skipSources: skip)) return;
       await _start(d, startAt: resumeAt);
     } catch (e) {
       if (gen != _playGeneration || !mounted) return;
@@ -1212,7 +1456,7 @@ bool _pausedByUnplug = false;
       tail.fadeTimer!.cancel();
       tail.fadeTimer = null;
       tail.ready = false;
-      unawaited(tail.player.pause());
+      _safePause(tail);
     }
     if (fade && _pb.fades && state.isPlaying) {
       // Show "paused" at once. The volume ramps down, then the player keeps
@@ -1222,16 +1466,20 @@ bool _pausedByUnplug = false;
       _updateAudioHandler();
       _ramp(d, 0, const Duration(milliseconds: 300), shape: _easeOut, done: () {
         Future.delayed(_outputLatency, () {
-          if (token != _pauseToken || state.isPlaying || !identical(d, _cur)) return;
+          if (!mounted || token != _pauseToken || state.isPlaying || !identical(d, _cur)) return;
           d.fadedOut = true;
-          unawaited(d.player.pause());
+          _safePause(d);
         });
       });
     } else {
       d.fadeTimer?.cancel();
       d.fadeTimer = null;
       d.fadedOut = false;
-      await d.player.pause();
+      try {
+        await d.player.pause();
+      } catch (e) {
+        debugPrint('[Player] pause failed: $e');
+      }
     }
   }
 
@@ -1262,13 +1510,13 @@ bool _pausedByUnplug = false;
         _applyVolume(d);
         d.fadedOut = false;
       }
-      unawaited(d.player.play());
+      _safePlay(d);
       _ramp(d, 1, const Duration(milliseconds: 320), shape: _easeIn);
     } else {
       d.fade = 1;
       d.fadedOut = false;
       _applyVolume(d);
-      unawaited(d.player.play());
+      _safePlay(d);
     }
   }
 
@@ -1278,7 +1526,11 @@ bool _pausedByUnplug = false;
       state = state.copyWith(position: position);
       return;
     }
-    await _cur.player.seek(position);
+    try {
+      await _cur.player.seek(position);
+    } catch (e) {
+      debugPrint('[Player] seekTo failed: $e');
+    }
   }
 
   Future<void> seekStep(bool forward) {
@@ -1365,6 +1617,10 @@ bool sleepAfterSong = false;
     final ms = math.max(1, over.inMilliseconds);
     final sw = Stopwatch()..start();
     _sleepFadeTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
       final p = (sw.elapsedMilliseconds / ms).clamp(0.0, 1.0);
       _sleepGain = p >= 1 ? 0 : from * math.pow(10, -3 * p).toDouble();
       _applyVolumes();
@@ -1379,6 +1635,10 @@ bool sleepAfterSong = false;
     final from = _sleepGain;
     final sw = Stopwatch()..start();
     _sleepFadeTimer = Timer.periodic(const Duration(milliseconds: 16), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
       final p = (sw.elapsedMilliseconds / 700).clamp(0.0, 1.0);
       _sleepGain = from + (1 - from) * _easeIn(p);
       _applyVolumes();
@@ -1406,7 +1666,7 @@ bool sleepAfterSong = false;
     _sleepFadeTimer?.cancel();
     _sleepFadeTimer = null;
     _playGeneration++;
-    unawaited(d.player.pause());
+    _safePause(d);
     _sleepGain = 1;
     final idx = _nextIndex() ?? state.queueIndex;
     final track = state.queue.isEmpty ? state.currentTrack : state.queue[idx];
@@ -1551,9 +1811,10 @@ List<FlipTrack>? _unshuffled;
     } else {
       _lastShuffle = mode;
       if (state.shuffleMode == ShuffleMode.off && state.queue.length > 1) {
+        final idx = state.queueIndex.clamp(0, state.queue.length - 1);
         _unshuffled = List<FlipTrack>.from(state.queue);
-        final current = state.queue[state.queueIndex];
-        final rest = List<FlipTrack>.from(state.queue)..removeAt(state.queueIndex);
+        final current = state.queue[idx];
+        final rest = List<FlipTrack>.from(state.queue)..removeAt(idx);
         state = state.copyWith(
           shuffleMode: mode,
           queue: [current, ..._spreadShuffle(rest, after: current)],
@@ -1938,6 +2199,7 @@ final playerProvider = StateNotifierProvider<PlayerNotifier, PlayerState>((
   ref.listen(libraryActionsProvider, (_, _) => notifier.refreshNotification());
   ref.listen(likedSongIdsProvider, (_, _) => notifier.refreshNotification());
   ref.listen(playbackSettingsProvider, notifier.onPlaybackSettings);
+  ref.listen(audioOutputProvider, notifier.onAudioOutput);
   return notifier;
 });
 

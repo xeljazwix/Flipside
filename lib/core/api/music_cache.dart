@@ -22,7 +22,7 @@ class MusicCache {
   MusicCache._();
 
   static const _chunk = 1 << 20;
-  static const _extensions = ['webm', 'm4a', 'aac'];
+  static const _extensions = ['flac', 'webm', 'm4a', 'mp3', 'aac'];
 
   final Dio _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 15),
@@ -54,6 +54,9 @@ class MusicCache {
         String? mime;
         var itag = 0;
         var source = 'cache';
+        String? sourceName;
+        int? bitDepth;
+        int? sampleRate;
         try {
           final meta = File('${dir.path}/$videoId.json');
           if (await meta.exists()) {
@@ -67,6 +70,12 @@ class MusicCache {
               if (savedSource != null && savedSource.isNotEmpty) {
                 source = savedSource;
               }
+              final savedName = decoded['sourceName']?.toString();
+              if (savedName != null && savedName.isNotEmpty) {
+                sourceName = savedName;
+              }
+              bitDepth = (decoded['bitDepth'] as num?)?.toInt();
+              sampleRate = (decoded['sampleRate'] as num?)?.toInt();
             }
           }
         } catch (_) {}
@@ -75,7 +84,9 @@ class MusicCache {
           mimeType: (mime != null && mime.isNotEmpty)
               ? mime
               : switch (ext) {
+                  'flac' => 'audio/flac',
                   'webm' => 'audio/webm',
+                  'mp3' => 'audio/mpeg',
                   'aac' => 'audio/aac',
                   _ => 'audio/mp4',
                 },
@@ -85,6 +96,9 @@ class MusicCache {
           isCached: true,
           loudnessDb: loudness,
           source: source,
+          sourceName: sourceName,
+          bitDepth: bitDepth,
+          sampleRate: sampleRate,
         );
       }
     } catch (e) {
@@ -110,9 +124,14 @@ class MusicCache {
 
   Future<void> _fetch(String videoId, StreamResult stream) async {
     final dir = await _dir();
-    final ext = stream.mimeType.contains('webm')
-        ? 'webm'
-        : (stream.mimeType == 'audio/aac' ? 'aac' : 'm4a');
+    final lowerMime = stream.mimeType.toLowerCase();
+    final ext = lowerMime.contains('flac')
+        ? 'flac'
+        : lowerMime.contains('webm')
+            ? 'webm'
+            : lowerMime.contains('mpeg') || lowerMime.contains('mp3')
+                ? 'mp3'
+                : (lowerMime == 'audio/aac' ? 'aac' : 'm4a');
     final part = File('${dir.path}/$videoId.$ext.part');
     final sink = part.openWrite();
     var ok = false;
@@ -154,6 +173,9 @@ class MusicCache {
       'mime': stream.mimeType,
       'itag': stream.itag,
       'source': stream.source,
+      if (stream.sourceName != null) 'sourceName': stream.sourceName,
+      if (stream.bitDepth != null) 'bitDepth': stream.bitDepth,
+      if (stream.sampleRate != null) 'sampleRate': stream.sampleRate,
     }));
     debugPrint('[MusicCache] cached $videoId');
   }

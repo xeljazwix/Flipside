@@ -16,7 +16,10 @@ import '../../../core/models/music_models.dart';
 import '../../../core/files/file_io.dart';
 import '../../../core/networking/app_router.dart';
 import '../../../core/support/app_info.dart';
+import '../../../core/support/links.dart';
+import '../../../core/player/audio_output.dart';
 import '../../../core/player/playback_settings.dart';
+import '../../../core/player/player_provider.dart';
 import '../../../core/sonar/sonar_chat.dart';
 import '../../../core/sonar/sonar_models.dart';
 import '../../../core/sonar/sonar_settings.dart';
@@ -26,21 +29,27 @@ import '../../../core/theme/appearance_provider.dart';
 import '../../../core/theme/neumorphic_theme.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/ui/kit/artwork.dart';
+import '../../../core/ui/kit/audio_pipeline_sheet.dart';
 import '../../../core/ui/kit/common.dart';
 import '../../../core/ui/kit/detail_scaffold.dart';
+import '../../../core/ui/kit/dolby_icon.dart';
 import '../../../core/ui/kit/flipside_mark.dart';
+import '../../../core/ui/kit/lossless_icon.dart';
 import '../../../core/ui/kit/motion.dart';
 import '../../../core/ui/kit/sheets.dart';
+import '../../../core/ui/kit/social_logo.dart';
 import '../../../core/ui/kit/source_badge.dart';
 import '../../../core/ui/widgets/neu_button.dart';
 import '../../../core/ui/widgets/neu_container.dart';
 import '../../../core/ui/widgets/neu_switch.dart';
+import '../../about/about_widgets.dart' show openLink;
 import '../../player/widgets/sleep_timer_sheet.dart';
 import '../../search/providers/search_history.dart';
 import '../../sonar/widgets/sonar_sheets.dart';
 import '../providers/download_provider.dart';
 import '../backup_flow.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/audio_addons_sheet.dart';
 import '../widgets/style_picker.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -119,7 +128,9 @@ class SettingsScreen extends ConsumerWidget {
             ),
             _Block(
               title: 'Background tint',
-              trailing: NeuTheme.tints[look.tint.clamp(0, NeuTheme.tints.length - 1)].$1,
+              trailing: look.tint == NeuTheme.artworkTint
+                  ? 'Artwork'
+                  : NeuTheme.tints[look.tint.clamp(0, NeuTheme.tints.length - 1)].$1,
               child: Wrap(
                 spacing: 14,
                 runSpacing: 14,
@@ -131,6 +142,17 @@ class SettingsScreen extends ConsumerWidget {
                       selected: look.tint == i,
                       onTap: () => lookN.update((s) => s.copyWith(tint: i)),
                     ),
+                  // Follows the playing song's artwork.
+                  Builder(builder: (context) {
+                    final (light, dark) = NeuTheme.artworkBases(ref.watch(accentProvider));
+                    return _TintSwatch(
+                      light: light,
+                      dark: dark,
+                      icon: Icons.album_outlined,
+                      selected: look.tint == NeuTheme.artworkTint,
+                      onTap: () => lookN.update((s) => s.copyWith(tint: NeuTheme.artworkTint)),
+                    );
+                  }),
                 ],
               ),
             ),
@@ -220,6 +242,17 @@ class SettingsScreen extends ConsumerWidget {
                 onChanged: (v) => lookN.update((s) => s.copyWith(playerStyle: v)),
               ),
             ),
+            _NavRow(
+              icon: Icons.dashboard_customize_rounded,
+              title: 'Player editor',
+              value: look.playerStyle == PlayerStyle.custom
+                  ? '${look.customPlayer.visibleBlocks.length} blocks'
+                  : 'Customize',
+              onTap: () {
+                HapticFeedback.selectionClick();
+                AppRouter.router.push(AppRouter.playerEditor);
+              },
+            ),
             _Block(
               title: 'Player background',
               child: NeuTabs(
@@ -238,6 +271,32 @@ class SettingsScreen extends ConsumerWidget {
                 index: look.seekBarStyle.index,
                 onChanged: (v) =>
                     lookN.update((s) => s.copyWith(seekBarStyle: SeekBarStyle.values[v])),
+              ),
+            ),
+            _ToggleRow(
+              icon: Icons.volume_up_rounded,
+              title: 'Volume bar',
+              subtitle: 'Show a live media volume slider in the player',
+              value: look.showVolumeBar,
+              onChanged: (v) => lookN.update((s) => s.copyWith(showVolumeBar: v)),
+            ),
+            AnimatedOpacity(
+              duration: NeuTheme.animFast,
+              opacity: look.showVolumeBar ? 1.0 : 0.45,
+              child: IgnorePointer(
+                ignoring: !look.showVolumeBar,
+                child: _Block(
+                  title: 'Volume bar style',
+                  trailing: look.showVolumeBar ? null : 'Turn on Volume bar first',
+                  child: NeuTabs(
+                    margin: EdgeInsets.zero,
+                    labels: [for (final s in VolumeBarStyle.values) s.label],
+                    index: look.volumeBarStyle.index,
+                    onChanged: (v) => lookN.update(
+                      (s) => s.copyWith(volumeBarStyle: VolumeBarStyle.values[v]),
+                    ),
+                  ),
+                ),
               ),
             ),
             _ToggleRow(
@@ -323,6 +382,13 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: 'Nav bar and mini player take the blurred artwork',
               value: look.chromeArtwork,
               onChanged: (v) => lookN.update((s) => s.copyWith(chromeArtwork: v)),
+            ),
+            _ToggleRow(
+              icon: Icons.speed_rounded,
+              title: 'Force 120 Hz',
+              subtitle: 'Keep the screen at its fastest refresh rate. Uses more battery',
+              value: look.highRefresh,
+              onChanged: (v) => lookN.update((s) => s.copyWith(highRefresh: v)),
             ),
             _ToggleRow(
               icon: Icons.motion_photos_on_outlined,
@@ -563,12 +629,18 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.wifi_rounded,
               title: 'Wi-Fi quality',
               value: settings.audioQualityLabel,
+              leading: settings.audioQuality == AudioQuality.lossless
+                  ? LosslessIcon(size: 14, color: NeuTheme.accentColor(context))
+                  : null,
               onTap: () => _pickQuality(context, settings.audioQuality, setN.setAudioQuality),
             ),
             _NavRow(
               icon: Icons.signal_cellular_alt_rounded,
               title: 'Mobile data quality',
               value: AppSettings.qualityLabel(pb.mobileQuality),
+              leading: pb.mobileQuality == AudioQuality.lossless
+                  ? LosslessIcon(size: 14, color: NeuTheme.accentColor(context))
+                  : null,
               onTap: () => _pickQuality(
                   context, pb.mobileQuality, (q) => pbN.update((s) => s.copyWith(mobileQuality: q))),
             ),
@@ -576,22 +648,184 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.download_rounded,
               title: 'Download quality',
               value: settings.downloadQualityLabel,
+              leading: settings.downloadQuality == AudioQuality.lossless
+                  ? LosslessIcon(size: 14, color: NeuTheme.accentColor(context))
+                  : null,
               onTap: () =>
                   _pickQuality(context, settings.downloadQuality, setN.setDownloadQuality),
             ),
-            Builder(builder: (context) {
-              final usesMax = settings.audioQuality == AudioQuality.max ||
-                  pb.mobileQuality == AudioQuality.max ||
-                  settings.downloadQuality == AudioQuality.max;
-              return _ToggleRow(
-                icon: Icons.high_quality_rounded,
-                title: 'JioSaavn for 320 kbps',
-                subtitle: usesMax
-                    ? 'Plays songs JioSaavn has at 320 kbps, the rest from YouTube Music'
-                    : 'Pick 320 kbps above to use it',
-                value: pb.jiosaavnEnabled,
-                enabled: usesMax,
-                onChanged: (v) => pbN.update((s) => s.copyWith(jiosaavnEnabled: v)),
+            _NavRow(
+              icon: Icons.route_rounded,
+              title: 'Audio signal pipeline',
+              value: ref.watch(playerProvider.select((s) => s.activeStream?.qualityLabel)) ??
+                  ref.watch(audioOutputProvider).current.name,
+              onTap: () => showAudioPipelineSheet(),
+            ),
+            _Block(
+              title: 'Audio source priority',
+              trailing: 'Drag to reorder',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _AudioSourcePriorityList(
+                    order: pb.normalizedSourceOrder,
+                    addons: pb.audioAddons,
+                    jiosaavnEnabled: pb.jiosaavnEnabled,
+                    onReorder: pbN.reorderAudioSources,
+                    onToggleAddon: pbN.toggleAddon,
+                    onEditAddon: (addon) => showAddAudioAddonSheet(existing: addon),
+                    onToggleJioSaavn: (v) => pbN.update((s) => s.copyWith(jiosaavnEnabled: v)),
+                  ),
+                  const SizedBox(height: 12),
+                  NeuButton(
+                    borderRadius: 18,
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      showAddAudioAddonSheet();
+                    },
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        LosslessIcon(size: 14, color: NeuTheme.accentColor(context)),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            'Add lossless manifest URL',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NeuTheme.body(context, size: 13.5, weight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (pb.audioAddons.isNotEmpty &&
+                      settings.audioQuality != AudioQuality.lossless &&
+                      pb.mobileQuality != AudioQuality.lossless &&
+                      settings.downloadQuality != AudioQuality.lossless) ...[
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        'Pick Lossless · FLAC above to stream from your add-ons.',
+                        style: NeuTheme.caption(context, size: 12),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Consumer(builder: (context, ref, _) {
+              final output = ref.watch(audioOutputProvider);
+              final dolby = output.dolby;
+              final apiReady = output.supportsUsbBitPerfectApi;
+              final bpOn = apiReady && pb.usbBitPerfect;
+              final dolbyOn = dolby.supported && pb.dolbyEnabled;
+              return Column(
+                children: [
+                  _Block(
+                    title: 'Dolby & Spatial Audio',
+                    trailing: dolby.supported
+                        ? (dolbyOn ? 'Active' : 'Supported')
+                        : 'Unsupported',
+                    child: _DolbyStatusCard(output: output, active: dolbyOn),
+                  ),
+                  _ToggleRow(
+                    icon: Icons.surround_sound_rounded,
+                    leading: DolbyIcon(
+                      size: 12,
+                      color: dolbyOn
+                          ? NeuTheme.accentColor(context)
+                          : NeuTheme.onSurfaceVariant(context),
+                    ),
+                    title: 'Dolby Atmos & Spatial Audio',
+                    subtitle: dolby.supported
+                        ? 'Bypasses 2-channel EQ so system Dolby Atmos and Spatial Audio render intact'
+                        : '${output.current.name} does not report Dolby or Spatial Audio support',
+                    value: dolbyOn,
+                    enabled: dolby.supported,
+                    onChanged: (v) => pbN.update((s) => s.copyWith(dolbyEnabled: v)),
+                  ),
+                  if (dolby.supported)
+                    _NavRow(
+                      icon: Icons.spatial_audio_rounded,
+                      title: 'System Dolby & Spatial settings',
+                      value: dolby.spatializerEnabled
+                          ? 'On'
+                          : (dolby.oemDolby ? 'System' : 'Open'),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        AudioOutputActions.openSoundSettings();
+                      },
+                    ),
+                  _Block(
+                    title: 'USB DAC & Hi-Res output',
+                    trailing: output.isUsbActive
+                        ? (output.usbDac?.bitPerfectActive == true ? 'Bit-perfect' : 'Connected')
+                        : 'No DAC',
+                    child: _UsbDacCard(output: output),
+                  ),
+                  _ToggleRow(
+                    icon: Icons.usb_rounded,
+                    leading: LosslessIcon(
+                      size: 14,
+                      color: bpOn
+                          ? NeuTheme.accentColor(context)
+                          : NeuTheme.onSurfaceVariant(context),
+                    ),
+                    title: 'USB bit-perfect mode',
+                    subtitle: apiReady
+                        ? 'Bypasses Android resampling on supported USB DACs (Android 14+)'
+                        : 'Requires Android 14 or newer',
+                    value: bpOn,
+                    enabled: apiReady,
+                    onChanged: (v) => pbN.update((s) => s.copyWith(usbBitPerfect: v)),
+                  ),
+                  AnimatedOpacity(
+                    duration: NeuTheme.animFast,
+                    opacity: bpOn ? 1.0 : 0.45,
+                    child: IgnorePointer(
+                      ignoring: !bpOn,
+                      child: _Block(
+                        title: 'USB sample rate',
+                        trailing: bpOn
+                            ? (pb.usbSampleRateMode == UsbSampleRateMode.matchTrack
+                                ? 'Original rate'
+                                : 'Max DAC rate')
+                            : 'Turn on USB bit-perfect first',
+                        child: NeuTabs(
+                          margin: EdgeInsets.zero,
+                          labels: const ['Match track', 'Highest DAC'],
+                          index: pb.usbSampleRateMode.index,
+                          onChanged: (v) => pbN.update(
+                            (s) => s.copyWith(usbSampleRateMode: UsbSampleRateMode.values[v]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  _ToggleRow(
+                    icon: Icons.bolt_rounded,
+                    title: 'Bypass DSP on USB DAC',
+                    subtitle: bpOn
+                        ? 'Always active while USB bit-perfect mode is on'
+                        : 'Skips EQ, bass, 3D width, boost and normalization on USB audio',
+                    value: bpOn || pb.usbBypassFx,
+                    enabled: !bpOn,
+                    onChanged: (v) => pbN.update((s) => s.copyWith(usbBypassFx: v)),
+                  ),
+                  _ToggleRow(
+                    icon: Icons.volume_up_rounded,
+                    title: 'Fixed volume on USB DAC',
+                    subtitle: bpOn
+                        ? 'Always active while USB bit-perfect mode is on'
+                        : 'Keeps app volume at 100% on USB audio for hardware DAC control',
+                    value: bpOn || pb.usbFixedVolume,
+                    enabled: !bpOn,
+                    onChanged: (v) => pbN.update((s) => s.copyWith(usbFixedVolume: v)),
+                  ),
+                ],
               );
             }),
             _ToggleRow(
@@ -635,6 +869,31 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: 'Follow along line by line',
               value: settings.syncedLyricsEnabled,
               onChanged: setN.setSyncedLyricsEnabled,
+            ),
+            _ToggleRow(
+              icon: Icons.subtitles_outlined,
+              title: 'Inline lyrics',
+              subtitle: 'Show the active lyric line directly on the player',
+              value: look.showInlineLyrics,
+              onChanged: (v) => lookN.update((s) => s.copyWith(showInlineLyrics: v)),
+            ),
+            AnimatedOpacity(
+              duration: NeuTheme.animFast,
+              opacity: look.showInlineLyrics ? 1.0 : 0.45,
+              child: IgnorePointer(
+                ignoring: !look.showInlineLyrics,
+                child: _Block(
+                  title: 'Inline lyrics lines',
+                  trailing: look.showInlineLyrics ? null : 'Turn on Inline lyrics first',
+                  child: NeuTabs(
+                    margin: EdgeInsets.zero,
+                    labels: const ['Two lines', 'One line'],
+                    index: look.inlineLyricsSingleLine ? 1 : 0,
+                    onChanged: (v) =>
+                        lookN.update((s) => s.copyWith(inlineLyricsSingleLine: v == 1)),
+                  ),
+                ),
+              ),
             ),
             _Block(
               title: 'Text size',
@@ -1022,6 +1281,8 @@ class SettingsScreen extends ConsumerWidget {
         SliverToBoxAdapter(child: FadeSlideIn(child: const _AccountCard())),
         const SliverToBoxAdapter(child: SizedBox(height: 14)),
         SliverToBoxAdapter(child: FadeSlideIn(child: const _AccountsTile())),
+        const SliverToBoxAdapter(child: SizedBox(height: 14)),
+        SliverToBoxAdapter(child: FadeSlideIn(child: const _DiscordTile())),
         const SliverToBoxAdapter(child: SizedBox(height: 26)),
         if (look.settingsPages)
           SliverToBoxAdapter(
@@ -1049,7 +1310,7 @@ class SettingsScreen extends ConsumerWidget {
                   const FlipsideLogo(markSize: 40),
                   const SizedBox(height: 10),
                   Text(
-                      'v${ref.watch(appInfoProvider).valueOrNull?.version ?? '1.0.2'} · YouTube Music, softly',
+                      'v${ref.watch(appInfoProvider).valueOrNull?.version ?? '1.0.3'} · YouTube Music, softly',
                       style: NeuTheme.caption(context, size: 12)),
                 ],
               ),
@@ -1192,16 +1453,60 @@ class SettingsScreen extends ConsumerWidget {
             Text('QUALITY', style: NeuTheme.label(ctx)),
             const SizedBox(height: 6),
             for (final q in AudioQuality.values)
-              SheetAction(
-                icon: q == current
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                color: q == current ? NeuTheme.accentColor(ctx) : null,
-                label: AppSettings.qualityLabel(q),
+              InkWell(
                 onTap: () {
+                  HapticFeedback.selectionClick();
                   onPick(q);
                   Navigator.pop(ctx);
                 },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                  child: Row(
+                    children: [
+                      if (q == AudioQuality.lossless)
+                        LosslessIcon(
+                          size: 14,
+                          color: q == current
+                              ? NeuTheme.accentColor(ctx)
+                              : NeuTheme.onSurfaceVariant(ctx),
+                        )
+                      else
+                        Icon(
+                          q == current
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          size: 22,
+                          color: q == current
+                              ? NeuTheme.accentColor(ctx)
+                              : NeuTheme.onSurfaceVariant(ctx),
+                        ),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Text(
+                          AppSettings.qualityLabel(q),
+                          style: NeuTheme.body(
+                            ctx,
+                            size: 15,
+                            weight: q == current ? FontWeight.w700 : FontWeight.w500,
+                            color: q == current
+                                ? NeuTheme.accentColor(ctx)
+                                : NeuTheme.onSurface(ctx),
+                          ),
+                        ),
+                      ),
+                      if (q == AudioQuality.lossless)
+                        Icon(
+                          q == current
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          size: 20,
+                          color: q == current
+                              ? NeuTheme.accentColor(ctx)
+                              : NeuTheme.onSurfaceVariant(ctx),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             const SizedBox(height: 10),
           ],
@@ -1333,6 +1638,68 @@ class _AccountsTile extends ConsumerWidget {
               ),
             ),
             Icon(Icons.chevron_right_rounded, color: NeuTheme.onSurfaceVariant(context)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DiscordTile extends StatelessWidget {
+  const _DiscordTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: NeuContainer(
+        borderRadius: 24,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          openLink(context, Links.discord);
+        },
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: NeuTheme.insetDecoration(NeuTheme.surface(context), radius: 19),
+              child: const Center(
+                child: SocialLogo(social: Social.discord, size: 20),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Join our Discord',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NeuTheme.body(context, size: 15, weight: FontWeight.w700),
+                  ),
+                  Text(
+                    'Community, updates and support',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NeuTheme.caption(context, size: 12.5),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            NeuButton(
+              height: 34,
+              borderRadius: 17,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                openLink(context, Links.discord);
+              },
+              child: const Center(child: Text('Join', style: TextStyle(fontSize: 13))),
+            ),
           ],
         ),
       ),
@@ -1509,6 +1876,7 @@ IconData _liquidIcon(LiquidTarget t) => switch (t) {
 
 class _ToggleRow extends StatelessWidget {
   final IconData icon;
+  final Widget? leading;
   final String title;
   final String? subtitle;
   final bool value;
@@ -1518,6 +1886,7 @@ class _ToggleRow extends StatelessWidget {
 
   const _ToggleRow({
     required this.icon,
+    this.leading,
     required this.title,
     required this.value,
     required this.onChanged,
@@ -1538,7 +1907,12 @@ class _ToggleRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         child: Row(
           children: [
-            Icon(icon, color: NeuTheme.onSurfaceVariant(context)),
+            SizedBox(
+              width: 24,
+              child: Center(
+                child: leading ?? Icon(icon, color: NeuTheme.onSurfaceVariant(context)),
+              ),
+            ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -1567,11 +1941,18 @@ class _ToggleRow extends StatelessWidget {
 
 class _NavRow extends StatelessWidget {
   final IconData icon;
+  final Widget? leading;
   final String title;
   final String? value;
   final VoidCallback? onTap;
 
-  const _NavRow({required this.icon, required this.title, this.value, this.onTap});
+  const _NavRow({
+    required this.icon,
+    this.leading,
+    required this.title,
+    this.value,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1581,7 +1962,12 @@ class _NavRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
         child: Row(
           children: [
-            Icon(icon, color: NeuTheme.onSurfaceVariant(context)),
+            SizedBox(
+              width: 24,
+              child: Center(
+                child: leading ?? Icon(icon, color: NeuTheme.onSurfaceVariant(context)),
+              ),
+            ),
             const SizedBox(width: 16),
             Expanded(
               child: Text(title,
@@ -1599,6 +1985,344 @@ class _NavRow extends StatelessWidget {
               Icon(Icons.chevron_right_rounded, color: NeuTheme.onSurfaceVariant(context)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AudioSourcePriorityList extends StatelessWidget {
+  final List<String> order;
+  final List<AudioAddon> addons;
+  final bool jiosaavnEnabled;
+  final void Function(int oldIndex, int newIndex) onReorder;
+  final void Function(String addonId, bool enabled) onToggleAddon;
+  final ValueChanged<AudioAddon> onEditAddon;
+  final ValueChanged<bool> onToggleJioSaavn;
+
+  const _AudioSourcePriorityList({
+    required this.order,
+    required this.addons,
+    required this.jiosaavnEnabled,
+    required this.onReorder,
+    required this.onToggleAddon,
+    required this.onEditAddon,
+    required this.onToggleJioSaavn,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = NeuTheme.surface(context);
+    final accent = NeuTheme.accentColor(context);
+    final muted = NeuTheme.onSurfaceVariant(context);
+    final bySource = {for (final a in addons) a.sourceId: a};
+
+    return ReorderableListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      buildDefaultDragHandles: false,
+      itemCount: order.length,
+      onReorderStart: (_) => HapticFeedback.selectionClick(),
+      onReorderItem: (oldIndex, newIndex) {
+        HapticFeedback.selectionClick();
+        onReorder(oldIndex, newIndex);
+      },
+      proxyDecorator: (child, index, animation) => Material(
+        color: Colors.transparent,
+        child: ScaleTransition(
+          scale: Tween(begin: 1.0, end: 1.03).animate(animation),
+          child: child,
+        ),
+      ),
+      itemBuilder: (context, index) {
+        final id = order[index];
+        final addon = bySource[id];
+        final isJio = id == AudioAddonParser.kSourceJioSaavn;
+        final isYt = id == AudioAddonParser.kSourceYouTube;
+
+        final on = isYt
+            ? true
+            : isJio
+                ? jiosaavnEnabled
+                : (addon?.enabled ?? false);
+        final color = on ? accent : muted;
+
+        final title = isYt
+            ? 'YouTube Music'
+            : isJio
+                ? 'JioSaavn'
+                : (addon?.name ?? id);
+        final subtitle = isYt
+            ? 'Built-in fallback · Opus / AAC'
+            : isJio
+                ? '320 kbps AAC · Max & Lossless'
+                : '${addon!.selectedQualityLabel} · ${addon.hostLabel}';
+
+        return ReorderableDelayedDragStartListener(
+          key: ValueKey(id),
+          index: index,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: index == order.length - 1 ? 0 : 10),
+            child: AnimatedOpacity(
+              duration: NeuTheme.animFast,
+              opacity: on ? 1.0 : 0.55,
+              child: NeuContainer(
+                borderRadius: 20,
+                distance: 4,
+                onTap: addon != null ? () => onEditAddon(addon) : null,
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: NeuTheme.insetDecoration(surface, radius: 13),
+                      child: Text(
+                        '${index + 1}',
+                        style: NeuTheme.caption(context, size: 12)
+                            .copyWith(fontWeight: FontWeight.w800, color: color),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 24,
+                      child: Center(
+                        child: isYt
+                            ? ServiceLogo(source: FlipSource.youtube, size: 19, muted: !on)
+                            : isJio
+                                ? Icon(Icons.high_quality_rounded, size: 20, color: color)
+                                : LosslessIcon(size: 13, color: color),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NeuTheme.body(context, size: 14.5, weight: FontWeight.w700),
+                          ),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NeuTheme.caption(context, size: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    if (!isYt)
+                      NeuSwitch(
+                        value: on,
+                        onChanged: (v) {
+                          HapticFeedback.selectionClick();
+                          if (isJio) {
+                            onToggleJioSaavn(v);
+                          } else if (addon != null) {
+                            onToggleAddon(addon.id, v);
+                          }
+                        },
+                      ),
+                    ReorderableDragStartListener(
+                      index: index,
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(Icons.drag_indicator_rounded, color: muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DolbyStatusCard extends StatelessWidget {
+  final AudioOutputState output;
+  final bool active;
+  const _DolbyStatusCard({required this.output, required this.active});
+
+  @override
+  Widget build(BuildContext context) {
+    final dolby = output.dolby;
+    final accent = NeuTheme.accentColor(context);
+    final muted = NeuTheme.onSurfaceVariant(context);
+
+    if (!dolby.supported) {
+      return NeuContainer(
+        isInset: true,
+        borderRadius: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            DolbyIcon(size: 12, color: muted.withAlpha(140)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                '${output.current.name} does not support Dolby Atmos passthrough or Android Spatial Audio.',
+                style: NeuTheme.caption(context, size: 12.5),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final details = <String>[
+      if (dolby.decoders.isNotEmpty) 'Decoders: ${dolby.decoders.join(', ')}',
+      if (dolby.passthrough.isNotEmpty) 'Passthrough: ${dolby.passthrough.join(', ')}',
+      if (dolby.canSpatialize)
+        dolby.spatializerEnabled
+            ? (dolby.headTracking
+                ? 'Android Spatializer active · Head tracking ready'
+                : 'Android Spatializer active')
+            : 'Android Spatializer available (turn on in system Sound settings)',
+      if (dolby.oemDolby) 'System Dolby Audio engine detected',
+    ];
+
+    return NeuContainer(
+      isInset: true,
+      borderRadius: 18,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              DolbyIcon(size: 13, color: active ? accent : muted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  output.current.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: NeuTheme.body(context, size: 14.5, weight: FontWeight.w700),
+                ),
+              ),
+              Text(
+                active ? 'Passthrough on' : 'Ready',
+                style: NeuTheme.caption(context, size: 11.5).copyWith(
+                  color: active ? accent : muted,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          if (details.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            for (final line in details)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  line,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: NeuTheme.caption(context, size: 12),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _UsbDacCard extends StatelessWidget {
+  final AudioOutputState output;
+  const _UsbDacCard({required this.output});
+
+  @override
+  Widget build(BuildContext context) {
+    final dac = output.usbDac;
+    final accent = NeuTheme.accentColor(context);
+    final muted = NeuTheme.onSurfaceVariant(context);
+
+    if (dac == null) {
+      return NeuContainer(
+        isInset: true,
+        borderRadius: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Icon(Icons.usb_off_rounded, size: 20, color: muted),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Plug in a USB-C DAC or headset to inspect its supported sample rates and bit-perfect status.',
+                style: NeuTheme.caption(context, size: 12.5),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final ratesText = dac.sampleRates.isEmpty
+        ? 'Rates reported at playback'
+        : dac.sampleRates.map(UsbDacInfo.formatSampleRate).join(' · ');
+    final encText = dac.encodings.isEmpty ? null : dac.encodings.join(' · ');
+
+    return NeuContainer(
+      isInset: true,
+      borderRadius: 18,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (dac.bitPerfectActive)
+                LosslessIcon(size: 14, color: accent)
+              else
+                Icon(Icons.usb_rounded, size: 18, color: accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  dac.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: NeuTheme.body(context, size: 14.5, weight: FontWeight.w700),
+                ),
+              ),
+              Text(
+                dac.bitPerfectActive
+                    ? (dac.activeFormatLabel ?? 'Bit-perfect')
+                    : dac.bitPerfectSupported
+                        ? 'Bit-perfect ready'
+                        : 'Standard USB',
+                style: NeuTheme.caption(context, size: 11.5).copyWith(
+                  color: dac.bitPerfectActive ? accent : muted,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            ratesText,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: NeuTheme.caption(context, size: 12),
+          ),
+          if (encText != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              encText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NeuTheme.caption(context, size: 11.5),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1727,11 +2451,13 @@ class _TintSwatch extends StatelessWidget {
   final Color dark;
   final bool selected;
   final VoidCallback onTap;
+  final IconData? icon;
   const _TintSwatch({
     required this.light,
     required this.dark,
     required this.selected,
     required this.onTap,
+    this.icon,
   });
 
   @override
@@ -1757,6 +2483,9 @@ class _TintSwatch extends StatelessWidget {
             stops: const [0, 0.5, 0.5, 1],
           ),
         ),
+        child: icon == null
+            ? null
+            : Center(child: Icon(icon, size: 16, color: NeuTheme.onSurfaceVariant(context))),
       ),
     );
   }
@@ -1793,7 +2522,7 @@ class _Group {
   String get summary => switch (title) {
         'APPEARANCE' => 'Theme, colors, player and mini player styles',
         'PLAYBACK' => 'Sleep timer, crossfade, resume, headphones',
-        'AUDIO' => 'Equalizer, boost, normalization, quality',
+        'AUDIO' => 'Equalizer, lossless add-ons, USB DAC, pipeline',
         'NOTIFICATION' => 'Media notification buttons, seek step',
         'LYRICS' => 'Synced lyrics, size, alignment, glow',
         'ASSISTANT' => 'Sonar: service, API key, model, thinking',

@@ -17,6 +17,7 @@ import '../../features/playlist/screens/playlist_screen.dart';
 import '../../features/search/screens/search_screen.dart';
 import '../../features/settings/screens/accounts_screen.dart';
 import '../../features/settings/screens/equalizer_screen.dart';
+import '../../features/settings/screens/player_editor_screen.dart';
 import '../../features/spotify/spotify_collection_screen.dart';
 import '../../features/spotify/spotify_library_list_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
@@ -47,6 +48,7 @@ class AppRouter {
   static const String updates = '/settings/updates';
   static const String credits = '/settings/credits';
   static const String privacy = '/settings/privacy';
+  static const String playerEditor = '/settings/player-editor';
 
   /// The first-launch onboarding, outside the shell (no nav or player).
   static const String welcome = '/welcome';
@@ -147,6 +149,10 @@ class AppRouter {
           GoRoute(
             path: privacy,
             pageBuilder: (c, s) => _detail(s, const PrivacyScreen()),
+          ),
+          GoRoute(
+            path: playerEditor,
+            pageBuilder: (c, s) => _detail(s, const PlayerEditorScreen()),
           ),
           GoRoute(
             path: report,
@@ -278,9 +284,18 @@ class MainNavigation extends ConsumerWidget {
         child: Stack(
           children: [
             Positioned.fill(
-              child: NotificationListener<ScrollNotification>(
-                onNotification: onPageScroll,
-                child: child,
+              // Not drawn (and its animations paused) while the open
+              // player covers it; it stays mounted, so nothing reloads.
+              child: ValueListenableBuilder<bool>(
+                valueListenable: playerCovers,
+                builder: (context, covers, page) => Offstage(
+                  offstage: covers,
+                  child: TickerMode(enabled: !covers, child: page!),
+                ),
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: onPageScroll,
+                  child: child,
+                ),
               ),
             ),
             Positioned.fill(

@@ -110,7 +110,8 @@ artwork, and five player styles.
 - Works signed out too
 - Optional **Spotify library**: playlists, liked songs, albums and home
   feed, played through their YouTube Music match
-- Audio up to **320 kbps**, offline downloads and a play cache
+- Audio up to **320 kbps**, or **lossless FLAC** with its real bit depth and sample rate, offline downloads and a play cache
+- Add your own lossless audio sources and set which one is tried first
 - Crossfade, gapless playback and a reorderable queue
 - See where music is playing (phone, Bluetooth device, Android Auto) and
   switch outputs from the player
@@ -125,6 +126,9 @@ artwork, and five player styles.
 - Bass boost, stereo width and audio boost
 - Loudness normalization
 - All on a native effect chain with a limiter (Android 9+)
+- **USB DAC and Hi-Res output**: see your DAC's sample rates and formats, and play **bit-perfect** on Android 14+, at the track's sample rate or the DAC's highest
+- **Dolby Atmos and Spatial Audio**: detected on your output, and multichannel and spatial streams play untouched, with a Dolby badge
+- An **audio signal pipeline** view, from the source and codec through effects to the output device
 - Sleep timer with fade-out or "end of song"
 - Pause when muted, stop when swiped away
 
@@ -182,6 +186,9 @@ artwork, and five player styles.
 - Light, dark, AMOLED and background tints
 - Accent from the artwork, or your own color
 - Several player and mini player styles, launcher icon variants
+- A **custom player style**: show, hide and reorder its parts and pick the look of each
+- A volume bar in the player that follows your phone's volume buttons, and inline lyrics under the artwork
+- Background tint that can follow the artwork, and an optional forced 120 Hz
 
 </td>
 <td valign="top">

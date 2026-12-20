@@ -85,6 +85,8 @@ class DownloadNotifier extends StateNotifier<Map<String, DownloadState>> {
         quality,
         explicit: !pb.hideExplicit,
         jiosaavnEnabled: pb.jiosaavnEnabled,
+        audioAddons: pb.audioAddons,
+        sourceOrder: pb.audioSourceOrder,
       );
     }
   }
@@ -106,6 +108,8 @@ class DownloadNotifier extends StateNotifier<Map<String, DownloadState>> {
       quality,
       explicit: !pb.hideExplicit,
       jiosaavnEnabled: pb.jiosaavnEnabled,
+      audioAddons: pb.audioAddons,
+      sourceOrder: pb.audioSourceOrder,
     );
     _ref.invalidate(downloadedTracksProvider);
   }
@@ -132,6 +136,8 @@ class DownloadNotifier extends StateNotifier<Map<String, DownloadState>> {
       quality,
       explicit: !pb.hideExplicit,
       jiosaavnEnabled: pb.jiosaavnEnabled,
+      audioAddons: pb.audioAddons,
+      sourceOrder: pb.audioSourceOrder,
     );
   }
 
@@ -157,6 +163,8 @@ class DownloadNotifier extends StateNotifier<Map<String, DownloadState>> {
       quality,
       explicit: !pb.hideExplicit,
       jiosaavnEnabled: pb.jiosaavnEnabled,
+      audioAddons: pb.audioAddons,
+      sourceOrder: pb.audioSourceOrder,
     );
   }
 }

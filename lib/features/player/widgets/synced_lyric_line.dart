@@ -69,6 +69,8 @@ class SyncedLyricLine extends ConsumerStatefulWidget {
   /// (word-synced lines only).
   final bool thicken;
 
+  final int? maxLines;
+
   const SyncedLyricLine({
     super.key,
     required this.line,
@@ -80,6 +82,7 @@ class SyncedLyricLine extends ConsumerStatefulWidget {
     this.dimColor,
     this.glowColor,
     this.thicken = false,
+    this.maxLines,
   });
 
   LyricLineState get lineState => distance == 0
@@ -285,6 +288,7 @@ class _SyncedLyricLineState extends ConsumerState<SyncedLyricLine>
             pos: _pos,
             thicken: thick,
             rest: widget.distance < 0 ? 1 : 0,
+            maxLines: widget.maxLines,
           ),
           child: child,
         );
@@ -308,6 +312,8 @@ class _SyncedLyricLineState extends ConsumerState<SyncedLyricLine>
         width: double.infinity,
         child: Text(
           text,
+          maxLines: widget.maxLines,
+          overflow: widget.maxLines != null ? TextOverflow.ellipsis : null,
           textAlign: widget.textAlign,
           style: own.copyWith(color: const Color(0x00000000)),
         ),
@@ -335,6 +341,7 @@ class _LinePainter extends CustomPainter {
   /// How sung the words of this line are while it is not the active one:
   /// 1 for lines already sung (bold), 0 for lines still to come (light).
   final double rest;
+  final int? maxLines;
 
   _LinePainter({
     required this.line,
@@ -352,6 +359,7 @@ class _LinePainter extends CustomPainter {
     required this.pos,
     this.thicken = false,
     this.rest = 0,
+    this.maxLines,
   }) : super(repaint: Listenable.merge([lit, pos]));
 
   TextPainter? _tp;
@@ -374,6 +382,8 @@ class _LinePainter extends CustomPainter {
       textDirection: textDirection,
       textScaler: textScaler,
       textHeightBehavior: heightBehavior,
+      maxLines: maxLines,
+      ellipsis: maxLines != null ? '…' : null,
     );
     if (width != _laidOutWidth) {
       tp.layout(minWidth: width, maxWidth: width);
@@ -391,6 +401,7 @@ class _LinePainter extends CustomPainter {
   /// shifts.
   void _paintWord(Canvas c, TextPainter tp, int from, int to, double weight) {
     final boxes = tp.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to));
+    if (boxes.isEmpty) return;
     if (boxes.length != 1) {
       tp.paint(c, Offset.zero);
       return;
@@ -419,13 +430,17 @@ class _LinePainter extends CustomPainter {
     final t = lit.value;
     final fontSize = style.fontSize ?? 16;
     final bounds = (Offset.zero & Size(size.width, math.max(size.height, tp.height))).inflate(fontSize);
+    final spans = SyncedLyricLine.spans(line);
 
     // At rest, thickening: each word at its resting weight.
-    if (t <= 0.001 && thicken) {
+    // When maxLines ellipses the line, fall back to tp.paint so per-word boxes
+    // never overdraw the ellipsis or scramble neighboring words.
+    final usePerWord = thicken && spans.isNotEmpty && !tp.didExceedMaxLines;
+    if (t <= 0.001 && usePerWord) {
       final w = SyncedLyricLine.lightWeight +
           (SyncedLyricLine.boldWeight - SyncedLyricLine.lightWeight) * rest;
       canvas.saveLayer(bounds, _dimPaint);
-      for (final s in SyncedLyricLine.spans(line)) {
+      for (final s in spans) {
         if (s.to <= s.from) continue;
         canvas.save();
         canvas.clipPath(_clip(tp, s.from, s.to, fontSize));
@@ -447,7 +462,6 @@ class _LinePainter extends CustomPainter {
     final p = pos.value;
     final lift = fontSize * 0.075 * t;
     final pieces = <_Piece>[];
-    final spans = SyncedLyricLine.spans(line);
     if (spans.isEmpty) {
       // Line-synced: the whole line lights and rises as one.
       pieces.add(_Piece(_clip(tp, 0, text.length, fontSize), 1, 0, lift, 0, text.length));
@@ -488,7 +502,7 @@ class _LinePainter extends CustomPainter {
     // Each word's weight follows how far it is sung, blended with the
     // line's resting weight while the line fades in or out.
     void draw(Canvas c, _Piece pc) {
-      if (!thicken || spans.isEmpty) {
+      if (!usePerWord) {
         tp.paint(c, Offset.zero);
         return;
       }
@@ -628,7 +642,8 @@ class _LinePainter extends CustomPainter {
       old.glow != glow ||
       old.glowStrength != glowStrength ||
       old.lit != lit ||
-      old.pos != pos;
+      old.pos != pos ||
+      old.maxLines != maxLines;
 }
 
 class _Piece {

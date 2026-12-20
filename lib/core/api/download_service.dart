@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/music_models.dart';
+import 'audio_addon.dart';
 import 'stream_service.dart';
 
 /// Downloads tracks for offline playback.
@@ -19,7 +20,7 @@ class DownloadService {
   DownloadService._();
 
   static const _chunk = 1 << 20;
-  static const _extensions = ['webm', 'm4a', 'mp4', 'mp3', 'aac'];
+  static const _extensions = ['flac', 'webm', 'm4a', 'mp4', 'mp3', 'aac'];
 
   final Dio _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 15),
@@ -61,6 +62,8 @@ class DownloadService {
     AudioQuality quality, {
     bool explicit = true,
     bool jiosaavnEnabled = true,
+    List<AudioAddon> audioAddons = const [],
+    List<String> sourceOrder = const [],
   }) async {
     if (activeDownloads.containsKey(track.id)) return;
     activeDownloads[track.id] = 0.0;
@@ -77,12 +80,20 @@ class DownloadService {
         duration: track.duration,
         explicit: explicit,
         jiosaavnEnabled: jiosaavnEnabled,
+        audioAddons: audioAddons,
+        sourceOrder: sourceOrder,
+        forDownload: true,
       );
       if (stream == null) throw Exception('No downloadable stream');
 
-      final ext = stream.mimeType.contains('webm')
-          ? 'webm'
-          : (stream.mimeType == 'audio/aac' ? 'aac' : 'm4a');
+      final lowerMime = stream.mimeType.toLowerCase();
+      final ext = lowerMime.contains('flac')
+          ? 'flac'
+          : lowerMime.contains('webm')
+              ? 'webm'
+              : lowerMime.contains('mpeg') || lowerMime.contains('mp3')
+                  ? 'mp3'
+                  : (lowerMime == 'audio/aac' ? 'aac' : 'm4a');
       final dir = await _dir();
       part = File('${dir.path}/${track.id}.$ext.part');
       final sink = part.openWrite();
@@ -132,6 +143,9 @@ class DownloadService {
         'mime': stream.mimeType,
         'itag': stream.itag,
         'source': stream.source,
+        if (stream.sourceName != null) 'sourceName': stream.sourceName,
+        if (stream.bitDepth != null) 'bitDepth': stream.bitDepth,
+        if (stream.sampleRate != null) 'sampleRate': stream.sampleRate,
       }));
 
       activeDownloads.remove(track.id);
@@ -162,13 +176,20 @@ class DownloadService {
     final path = await getOfflinePath(videoId);
     if (path == null) return null;
     final dir = await _dir();
-    final defaultMime = path.endsWith('.webm')
-        ? 'audio/webm'
-        : (path.endsWith('.aac') ? 'audio/aac' : 'audio/mp4');
+    final defaultMime = path.endsWith('.flac')
+        ? 'audio/flac'
+        : path.endsWith('.webm')
+            ? 'audio/webm'
+            : path.endsWith('.mp3')
+                ? 'audio/mpeg'
+                : (path.endsWith('.aac') ? 'audio/aac' : 'audio/mp4');
     var bitrate = 0;
     var mime = defaultMime;
     var itag = 0;
     var source = 'offline';
+    String? sourceName;
+    int? bitDepth;
+    int? sampleRate;
     try {
       final meta = File('${dir.path}/$videoId.json');
       if (await meta.exists()) {
@@ -182,6 +203,11 @@ class DownloadService {
           if (j['source']?.toString().trim().isNotEmpty == true) {
             source = j['source'].toString();
           }
+          if (j['sourceName']?.toString().trim().isNotEmpty == true) {
+            sourceName = j['sourceName'].toString();
+          }
+          bitDepth = (j['bitDepth'] as num?)?.toInt();
+          sampleRate = (j['sampleRate'] as num?)?.toInt();
         }
       }
     } catch (_) {}
@@ -192,6 +218,9 @@ class DownloadService {
       itag: itag,
       isLocalFile: true,
       source: source,
+      sourceName: sourceName,
+      bitDepth: bitDepth,
+      sampleRate: sampleRate,
     );
   }
 
@@ -246,6 +275,8 @@ class DownloadService {
     AudioQuality quality, {
     bool explicit = true,
     bool jiosaavnEnabled = true,
+    List<AudioAddon> audioAddons = const [],
+    List<String> sourceOrder = const [],
   }) async {
     final pending = tracks.where((t) => !activeDownloads.containsKey(t.id)).toList();
     for (var i = 0; i < pending.length; i += 2) {
@@ -254,6 +285,8 @@ class DownloadService {
             quality,
             explicit: explicit,
             jiosaavnEnabled: jiosaavnEnabled,
+            audioAddons: audioAddons,
+            sourceOrder: sourceOrder,
           )));
     }
   }
@@ -263,12 +296,16 @@ class DownloadService {
     AudioQuality quality, {
     bool explicit = true,
     bool jiosaavnEnabled = true,
+    List<AudioAddon> audioAddons = const [],
+    List<String> sourceOrder = const [],
   }) =>
       downloadMany(
         album.tracks,
         quality,
         explicit: explicit,
         jiosaavnEnabled: jiosaavnEnabled,
+        audioAddons: audioAddons,
+        sourceOrder: sourceOrder,
       );
 
   Future<void> downloadPlaylist(
@@ -276,11 +313,15 @@ class DownloadService {
     AudioQuality quality, {
     bool explicit = true,
     bool jiosaavnEnabled = true,
+    List<AudioAddon> audioAddons = const [],
+    List<String> sourceOrder = const [],
   }) =>
       downloadMany(
         playlist.tracks,
         quality,
         explicit: explicit,
         jiosaavnEnabled: jiosaavnEnabled,
+        audioAddons: audioAddons,
+        sourceOrder: sourceOrder,
       );
 }

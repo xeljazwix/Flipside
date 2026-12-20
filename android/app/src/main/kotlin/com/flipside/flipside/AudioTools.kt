@@ -2,10 +2,12 @@ package com.flipside.flipside
 
 import android.content.Context
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.ConnectivityManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.MethodCall
@@ -14,6 +16,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -30,6 +33,31 @@ class AudioTools(private val context: Context) : MethodChannel.MethodCallHandler
             "isMetered" -> {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                 result.success(cm.isActiveNetworkMetered)
+            }
+            "getVolume" -> {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val min = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    am.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+                } else {
+                    0
+                }
+                val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                result.success(mapOf("value" to cur, "min" to min, "max" to max))
+            }
+            "setVolume" -> {
+                val ratio = (call.argument<Number>("ratio")?.toDouble() ?: 0.5).coerceIn(0.0, 1.0)
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val min = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    am.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+                } else {
+                    0
+                }
+                val target = (min + ratio * (max - min)).roundToInt().coerceIn(min, max)
+                // Flags 0 avoids popping up Android's system volume panel over Flipside's own bar.
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                result.success(target)
             }
             "analyzeSilence" -> {
                 val url = call.argument<String>("url")
@@ -142,13 +170,19 @@ class AudioTools(private val context: Context) : MethodChannel.MethodCallHandler
                         out.position(info.offset)
                         out.limit(info.offset + info.size)
                         out.order(ByteOrder.nativeOrder())
+                        val safeChannels = channels.coerceAtLeast(1)
                         val bytesPerSample = if (floatPcm) 4 else 2
-                        val frames = info.size / (bytesPerSample * channels)
-                        var tUs = info.presentationTimeUs
-                        val frameUs = 1_000_000.0 / sampleRate
+                        val frameBytes = bytesPerSample * safeChannels
+                        val frames = if (info.size > 0 && out.remaining() >= frameBytes) {
+                            minOf(info.size, out.remaining()) / frameBytes
+                        } else {
+                            0
+                        }
+                        val tUs = info.presentationTimeUs
+                        val frameUs = 1_000_000.0 / sampleRate.coerceAtLeast(8_000)
                         for (f in 0 until frames) {
                             var peak = 0.0
-                            for (c in 0 until channels) {
+                            for (c in 0 until safeChannels) {
                                 val v = if (floatPcm) out.float.toDouble() else out.short / 32768.0
                                 peak += v * v
                             }
@@ -160,7 +194,7 @@ class AudioTools(private val context: Context) : MethodChannel.MethodCallHandler
                                     flushWindow()
                                     winStartMs = bucket
                                 }
-                                winSum += peak / channels
+                                winSum += peak / safeChannels
                                 winCount++
                             }
                         }
@@ -169,8 +203,8 @@ class AudioTools(private val context: Context) : MethodChannel.MethodCallHandler
                     }
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val f = codec.outputFormat
-                        channels = f.getIntegerOrNull(MediaFormat.KEY_CHANNEL_COUNT) ?: channels
-                        sampleRate = f.getIntegerOrNull(MediaFormat.KEY_SAMPLE_RATE) ?: sampleRate
+                        channels = (f.getIntegerOrNull(MediaFormat.KEY_CHANNEL_COUNT) ?: channels).coerceAtLeast(1)
+                        sampleRate = (f.getIntegerOrNull(MediaFormat.KEY_SAMPLE_RATE) ?: sampleRate).coerceAtLeast(8_000)
                         floatPcm = (f.getIntegerOrNull(MediaFormat.KEY_PCM_ENCODING)
                             ?: AudioFormat.ENCODING_PCM_16BIT) == AudioFormat.ENCODING_PCM_FLOAT
                     }
@@ -179,12 +213,12 @@ class AudioTools(private val context: Context) : MethodChannel.MethodCallHandler
             }
             flushWindow()
             return windows
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
             return null
         } finally {
             try { codec?.stop() } catch (_: Throwable) {}
             try { codec?.release() } catch (_: Throwable) {}
-            extractor.release()
+            try { extractor.release() } catch (_: Throwable) {}
         }
     }
 
