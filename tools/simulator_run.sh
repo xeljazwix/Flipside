@@ -3,7 +3,7 @@
 set -euo pipefail
 mkdir -p shots
 id=$(xcrun simctl list devices available -j |
-  python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in sorted(d, reverse=True) for x in d[r] if x['name']=='iPhone 17 Pro'))")
+  python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in sorted(d, reverse=True) for x in d[r] if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'iOS' in r))")
 xcrun simctl boot "$id"
 xcrun simctl bootstatus "$id" -b
 xcrun simctl install "$id" build/ios/iphonesimulator/Runner.app

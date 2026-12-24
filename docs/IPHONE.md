@@ -6,11 +6,13 @@ It is sideloaded, never published.
 
 ## Building
 
-iPhone apps only compile on macOS. *Actions > iPhone build > Run workflow*
-builds the unsigned `Flipside.ipa` on GitHub and keeps it as an artifact for
-14 days. It never runs on its own: a macOS minute counts as ten against the
-account's monthly Actions allowance. With *Run it in the simulator* ticked it
-takes screenshots instead of making an `.ipa`.
+iPhone apps only compile on macOS. Codemagic builds them (`codemagic.yaml`):
+start *iPhone .ipa* on the app's page there and download `Flipside.ipa` from
+its artifacts. *Simulator screenshots* runs the app in the simulator instead.
+Builds only start by hand. The free plan has 500 Mac minutes a month.
+
+*Actions > iPhone build* does the same on GitHub, but a macOS minute there
+counts as ten against the account's monthly allowance.
 
 On a Mac: `flutter build ios --release --no-codesign`, then zip
 `build/ios/iphoneos/Runner.app` inside a folder named `Payload`.
