@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: iphone
+  group: iphone-${{ inputs.simulator }}
   cancel-in-progress: true
 
 env:
