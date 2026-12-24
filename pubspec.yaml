@@ -65,6 +65,10 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter:
+  # flutter_secure_storage 9 only ships a CocoaPods package.
+  config:
+    enable-swift-package-manager: false
+
   uses-material-design: true
 
   assets:

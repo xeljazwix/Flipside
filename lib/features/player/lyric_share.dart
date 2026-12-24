@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/api/lyrics_service.dart';
 import '../../core/models/music_models.dart';
 import '../../core/networking/app_router.dart';
+import '../../core/recap/recap.dart' show isolated;
 import '../../core/theme/neumorphic_theme.dart';
 import '../recap/export_buttons.dart';
 import '../recap/recap_story.dart';
@@ -131,7 +132,7 @@ class _LyricShareScreenState extends State<LyricShareScreen> {
                           Text('SHARE LYRICS',
                               style: NeuTheme.display(context, size: 16, color: Colors.white)),
                           const SizedBox(height: 3),
-                          Text('${t.title} · ${t.artistName}',
+                          Text('${isolated(t.title)} · ${isolated(t.artistName)}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: NeuTheme.caption(context, size: 13, color: soft)),

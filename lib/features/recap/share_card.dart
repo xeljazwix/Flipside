@@ -448,7 +448,7 @@ class LyricCard extends ShareCard {
         final width = w - 220;
         _cover(canvas, cover, const Rect.fromLTWH(x, 200, 860, 860), 36, const Color(0x1AFFFFFF));
         var y = 1100.0;
-        y += _text(canvas, '${track.title} · ${track.artistName}', _body(34, FontWeight.w600),
+        y += _text(canvas, '${isolated(track.title)} · ${isolated(track.artistName)}', _body(34, FontWeight.w600),
             Offset(x, y), width, _soft);
         final bottom = h - 190 - _height(_mark);
         final s = sizeFor(lines, 64);
@@ -473,7 +473,7 @@ class LyricCard extends ShareCard {
         p.dispose();
         final markW = _width('FLIPSIDE', _mark) + 4;
         _drawMark(canvas, x + width - markW, h - 200, ink);
-        _text(canvas, '${track.title} — ${track.artistName}', credit,
+        _text(canvas, '${isolated(track.title)} — ${isolated(track.artistName)}', credit,
             Offset(x, h - 200 - _height(credit)), width - markW - 24, ink, align: TextAlign.left);
       case LyricDesign.sticker:
         // No background: the PNG stays see-through around the card.

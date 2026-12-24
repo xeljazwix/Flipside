@@ -27,7 +27,7 @@ final class AudioOutput: NSObject, FlutterStreamHandler, FlipsideMethodHandler {
   }
 
   func onCancel(withArguments arguments: Any?) -> FlutterError? {
-    observers.forEach(NotificationCenter.default.removeObserver)
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
     observers = []
     events = nil
     return nil
@@ -52,13 +52,14 @@ final class AudioOutput: NSObject, FlutterStreamHandler, FlipsideMethodHandler {
   private func state() -> [String: Any] {
     let session = AVAudioSession.sharedInstance()
     let outputs = session.currentRoute.outputs
-    let devices: [[String: Any]] = outputs.map { port in
+    let devices: [[String: String]] = outputs.map { port -> [String: String] in
       let kind = self.kind(port.portType)
       // "Speaker" says less than Flipside's own "This iPhone".
       return kind == "phone" ? ["kind": kind] : ["kind": kind, "name": port.portName]
     }
+    let current: String = devices.first?["kind"] ?? "phone"
     var out: [String: Any] = [
-      "kind": devices.first?["kind"] ?? "phone",
+      "kind": current,
       "devices": devices,
       "systemSampleRate": Int(session.sampleRate),
       "sdk": 0,
@@ -66,16 +67,18 @@ final class AudioOutput: NSObject, FlutterStreamHandler, FlipsideMethodHandler {
     if let name = devices.first?["name"] { out["name"] = name }
     if let usb = usbStatus() { out["usb"] = usb }
     let spatial = outputs.contains { $0.isSpatialAudioEnabled }
-    out["dolby"] = [
+    let decoders: [String] = spatial ? ["Dolby Atmos"] : []
+    let dolby: [String: Any] = [
       "supported": spatial,
-      "decoders": spatial ? ["Dolby Atmos"] : [],
-      "passthrough": [],
+      "decoders": decoders,
+      "passthrough": [String](),
       "oemDolby": false,
       "spatializerAvailable": spatial,
       "spatializerEnabled": spatial,
       "canSpatialize": spatial,
       "headTracking": false,
     ]
+    out["dolby"] = dolby
     return out
   }
 
@@ -86,7 +89,7 @@ final class AudioOutput: NSObject, FlutterStreamHandler, FlipsideMethodHandler {
     return [
       "name": port.portName,
       "sampleRates": [rate],
-      "encodings": [],
+      "encodings": [String](),
       // iOS always mixes, so it follows the rate but never promises untouched bits.
       "bitPerfectSupported": false,
       "bitPerfectActive": false,

@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/youtube_music_service.dart';
@@ -141,6 +142,17 @@ class _ArtistScreenState extends ConsumerState<ArtistScreen> {
     return DetailScaffold(
       title: a.name,
       onRefresh: _load,
+      actions: [
+        NeuIconButton(
+          icon: Icons.link_rounded,
+          size: 42,
+          tooltip: 'Copy link',
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: 'https://music.youtube.com/channel/${a.id}'));
+            showToast(context, 'Link copied', icon: Icons.link_rounded);
+          },
+        ),
+      ],
       slivers: [
         // Header and action buttons share one sliver: the viewport paints
         // earlier slivers on top of later ones, so a separate sliver would

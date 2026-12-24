@@ -13,6 +13,8 @@ import '../../core/recognize/recognize_provider.dart';
 import '../../core/recognize/shazam_client.dart';
 import '../../core/sonar/sonar_chat.dart';
 import '../../core/sonar/sonar_settings.dart';
+import '../../core/support/app_info.dart';
+import '../../core/support/platform.dart';
 import '../../core/theme/neumorphic_theme.dart';
 import '../../core/ui/kit/artwork.dart';
 import '../../core/ui/kit/blurred_artwork.dart';
@@ -482,6 +484,14 @@ class _RecognizePageState extends ConsumerState<_RecognizePage> with TickerProvi
         ),
         const SizedBox(height: 6),
         Text(caption, textAlign: TextAlign.center, style: NeuTheme.caption(context, size: 14)),
+        if (onIPhone && st.message == kMicDenied) ...[
+          const SizedBox(height: 16),
+          NeuButton(
+            onPressed: AppInfo.openSettings,
+            borderRadius: 24,
+            child: const Text('Open microphone settings'),
+          ),
+        ],
         const SizedBox(height: 40),
       ],
     );

@@ -88,9 +88,7 @@ final class FileTools: NSObject, FlipsideMethodHandler, UIDocumentPickerDelegate
 final class ImageTools: FlipsideMethodHandler {
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     guard let png = (call.argument("png") as FlutterStandardTypedData?)?.data else {
-      result(call.method == "save" || call.method == "copy" || call.method == "share"
-        ? FlutterError(code: "no_image", message: "No image", details: nil)
-        : FlutterMethodNotImplemented)
+      result(FlutterError(code: "no_image", message: "No image", details: nil))
       return
     }
     switch call.method {

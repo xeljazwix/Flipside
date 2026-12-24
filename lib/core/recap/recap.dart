@@ -164,7 +164,7 @@ class ListenerType {
     }
     if (plays >= 10 && top != null && top.plays >= plays * 0.25) {
       return ListenerType(
-          'On repeat', '"${top.title}" played ${top.plays} times. Some songs just stay.');
+          'On repeat', '"${isolated(top.title)}" played ${top.plays} times. Some songs just stay.');
     }
     if (plays >= 20 && artists >= plays * 0.6) {
       return ListenerType(
@@ -447,6 +447,10 @@ String formatCount(num value) => value
     .replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
 String formatMinutes(double seconds) => formatCount((seconds / 60).floor());
+
+/// Keeps a name in one piece inside a line of text: without it an Arabic name
+/// pulls the numbers beside it to its other side.
+String isolated(String name) => '\u2068$name\u2069';
 
 String playsText(int n) => n == 1 ? '1 play' : '${formatCount(n)} plays';
 

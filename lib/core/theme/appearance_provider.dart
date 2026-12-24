@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/motion_source.dart';
 import 'custom_player_config.dart';
 import 'neumorphic_theme.dart';
+import '../ui/kit/motion_level.dart';
 
 export 'custom_player_config.dart';
 
@@ -57,6 +58,9 @@ enum SeekBarStyle {
 }
 
 enum LyricsAlign { left, center }
+
+/// The key Flipside for Windows uses, so backups carry it over.
+const _motionKey = 'appearance.desktop.animations';
 
 enum AccentMode {
   dynamic,
@@ -141,6 +145,8 @@ class AppearanceSettings {
   /// that have it) instead of letting Android lower it.
   final bool highRefresh;
 
+  final MotionLevel motion;
+
   final bool showVolumeBar;
 
   final VolumeBarStyle volumeBarStyle;
@@ -179,6 +185,7 @@ class AppearanceSettings {
     this.showInlineLyrics = true,
     this.inlineLyricsSingleLine = false,
     this.highRefresh = false,
+    this.motion = MotionLevel.full,
     this.showVolumeBar = true,
     this.volumeBarStyle = VolumeBarStyle.neumorphic,
     this.customPlayer = const CustomPlayerConfig(),
@@ -216,6 +223,7 @@ class AppearanceSettings {
     bool? showInlineLyrics,
     bool? inlineLyricsSingleLine,
     bool? highRefresh,
+    MotionLevel? motion,
     bool? showVolumeBar,
     VolumeBarStyle? volumeBarStyle,
     CustomPlayerConfig? customPlayer,
@@ -252,6 +260,7 @@ class AppearanceSettings {
         showInlineLyrics: showInlineLyrics ?? this.showInlineLyrics,
         inlineLyricsSingleLine: inlineLyricsSingleLine ?? this.inlineLyricsSingleLine,
         highRefresh: highRefresh ?? this.highRefresh,
+        motion: motion ?? this.motion,
         showVolumeBar: showVolumeBar ?? this.showVolumeBar,
         volumeBarStyle: volumeBarStyle ?? this.volumeBarStyle,
         customPlayer: customPlayer ?? this.customPlayer,
@@ -320,6 +329,7 @@ class AppearanceNotifier extends StateNotifier<AppearanceSettings> {
       showInlineLyrics: prefs.getBool('${_p}showInlineLyrics') ?? true,
       inlineLyricsSingleLine: prefs.getBool('${_p}inlineLyricsSingleLine') ?? false,
       highRefresh: prefs.getBool('${_p}highRefresh') ?? false,
+      motion: MotionLevel.values[(prefs.getInt(_motionKey) ?? 0).clamp(0, 2)],
       showVolumeBar: prefs.getBool('${_p}showVolumeBar') ?? true,
       volumeBarStyle: VolumeBarStyle.values[(prefs.getInt('${_p}volumeBarStyle') ?? 0)
           .clamp(0, VolumeBarStyle.values.length - 1)],
@@ -361,6 +371,7 @@ class AppearanceNotifier extends StateNotifier<AppearanceSettings> {
     await prefs.setBool('${_p}showInlineLyrics', state.showInlineLyrics);
     await prefs.setBool('${_p}inlineLyricsSingleLine', state.inlineLyricsSingleLine);
     await prefs.setBool('${_p}highRefresh', state.highRefresh);
+    await prefs.setInt(_motionKey, state.motion.index);
     await prefs.setBool('${_p}showVolumeBar', state.showVolumeBar);
     await prefs.setInt('${_p}volumeBarStyle', state.volumeBarStyle.index);
     await prefs.setString('${_p}customPlayer', state.customPlayer.encode());

@@ -2,7 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/library/providers/library_provider.dart';
+import '../../features/spotify/spotify_providers.dart';
+import '../api/spotify_matcher.dart';
+import '../api/spotify_service.dart';
 import '../api/youtube_music_service.dart';
+import '../auth/auth_service.dart';
 import '../models/music_models.dart';
 
 /// Optimistic library state: likes, saved albums/playlists, subscriptions.
@@ -43,6 +47,7 @@ class LibraryActions extends StateNotifier<LibraryActionsState> {
 
   Future<bool?> toggleSongLike(FlipTrack t, {required bool currentlyLiked}) async {
     final want = !currentlyLiked;
+    if (!_yt.isAuthenticated) return _toggleSpotifyLike(t, want);
     _set('song:${t.id}', want, liked: t);
     final ok = await _yt.rateSong(t.id, want ? 'LIKE' : 'INDIFFERENT');
     if (!ok) {
@@ -50,6 +55,24 @@ class LibraryActions extends StateNotifier<LibraryActionsState> {
       return null;
     }
     return want;
+  }
+
+  /// Without YouTube Music the heart is Spotify's Liked Songs.
+  Future<bool?> _toggleSpotifyLike(FlipTrack t, bool want) async {
+    if (!_ref.read(spotifyConnectedProvider)) return null;
+    _set('song:${t.id}', want);
+    try {
+      final id = await SpotifyMatcher.instance.spotifyIdFor(t);
+      if (id != null) {
+        await SpotifyService.instance.setTracksLiked([id], want);
+        _ref.invalidate(spotifySavedTracksProvider);
+        return want;
+      }
+    } catch (e) {
+      debugLibraryActions('Spotify like failed: $e');
+    }
+    _set('song:${t.id}', !want);
+    return null;
   }
 
   Future<bool?> toggleAlbumSaved(FlipAlbum a, {required bool currentlySaved}) async {
@@ -117,7 +140,22 @@ final savedPlaylistIdsProvider = Provider<Set<String>>((ref) {
 final isSongLikedProvider = Provider.family<bool, String>((ref, videoId) {
   final o = ref.watch(libraryActionsProvider.select((s) => s.overrides['song:$videoId']));
   if (o != null) return o;
+  if (ref.watch(likesOnSpotifyProvider)) {
+    return ref.watch(_spotifyLikedProvider(videoId)).valueOrNull ?? false;
+  }
   return ref.watch(likedSongIdsProvider).contains(videoId);
+});
+
+/// Likes go to Spotify only while YouTube Music is not signed in.
+final likesOnSpotifyProvider = Provider<bool>((ref) =>
+    !ref.watch(authProvider.select((s) => s.isSignedIn)) && ref.watch(spotifyConnectedProvider));
+
+final _spotifyLikedProvider = FutureProvider.family<bool, String>((ref, id) async {
+  final known = SpotifyMatcher.instance.knownSpotifyId(id);
+  if (known == null) return false;
+  final saved = await ref.watch(spotifySavedTracksProvider.future);
+  if (saved.any((t) => t.id == known)) return true;
+  return (await SpotifyService.instance.areTracksLiked([known])).first;
 });
 
 final isAlbumSavedProvider =

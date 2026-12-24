@@ -2,6 +2,7 @@
 #import <MediaToolbox/MediaToolbox.h>
 #import <os/lock.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define FX_MAX_PEAKS 16

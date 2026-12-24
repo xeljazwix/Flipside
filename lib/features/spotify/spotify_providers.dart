@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/spotify_service.dart';
+import '../../core/api/youtube_music_service.dart';
 import '../../core/auth/spotify_auth_notifier.dart';
 import '../../core/models/music_models.dart';
 
@@ -76,6 +79,96 @@ final spotifyHomeProvider = FutureProvider<List<FlipShelf>>((ref) async {
     ...homeShelves,
   ];
 });
+
+final spotifyEditablePlaylistsProvider = FutureProvider.autoDispose<List<FlipPlaylist>>((ref) async {
+  if (!ref.watch(spotifyConnectedProvider)) return [];
+  return _sp.getEditablePlaylists();
+});
+
+/// Twelve of the newest 300 liked songs, others every day.
+List<FlipTrack> dailyLiked(List<FlipTrack> liked, DateTime day) {
+  final pool = liked.take(300).toList();
+  final first = DateTime.utc(day.year);
+  final yearDay = DateTime.utc(day.year, day.month, day.day).difference(first).inDays;
+  pool.shuffle(math.Random(yearDay + day.year * 400));
+  return pool.take(12).toList();
+}
+
+/// Home shelves made from the Spotify library: liked songs, and more from the
+/// first artists followed there (looked up on YouTube Music).
+final spotifyTasteProvider = FutureProvider<List<FlipShelf>>((ref) async {
+  if (!ref.watch(spotifyConnectedProvider)) return [];
+  Future<List<T>> safe<T>(Future<List<T>> f) => f.catchError((Object e) {
+        debugPrint('[SpotifyTaste] $e');
+        return <T>[];
+      });
+  final likedFuture = safe(ref.watch(spotifySavedTracksProvider.future));
+  final followed = await safe(ref.watch(spotifyFollowedArtistsProvider.future));
+  final liked = await likedFuture;
+
+  Future<FlipArtist?> find(String name) async {
+    try {
+      final hits = await YouTubeMusicService.instance.searchArtists(name, limit: 5);
+      final want = name.trim().toLowerCase();
+      final match =
+          hits.where((a) => a.name.trim().toLowerCase() == want).firstOrNull ?? hits.firstOrNull;
+      return match == null ? null : await YouTubeMusicService.instance.getArtist(match.id);
+    } catch (e) {
+      debugPrint('[SpotifyTaste] $e');
+      return null;
+    }
+  }
+
+  final artists = [
+    ...(await Future.wait([for (final a in followed.take(3)) find(a.name)])).nonNulls,
+  ];
+  return [
+    if (liked.isNotEmpty)
+      FlipShelf(
+        title: 'From your liked songs',
+        strapline: 'From Spotify',
+        items: dailyLiked(liked, DateTime.now()),
+      ),
+    ...followedShelves(artists),
+  ];
+});
+
+/// Shelves from the pages of the first [artists] followed on Spotify.
+List<FlipShelf> followedShelves(List<FlipArtist> artists) {
+  if (artists.isEmpty) return const [];
+  final seen = <String>{};
+  final fresh = [
+    for (final a in artists)
+      for (final r in [...a.singles, ...a.albums])
+        if (seen.add(r.id)) r,
+  ];
+  int year(FlipAlbum a) => int.tryParse(a.year ?? '') ?? 0;
+  final order = [for (var i = 0; i < fresh.length; i++) i]
+    ..sort((a, b) {
+      final y = year(fresh[b]) - year(fresh[a]);
+      return y != 0 ? y : a - b;
+    });
+  return [
+    if (artists.first.related.isNotEmpty)
+      FlipShelf(
+        title: 'More like ${artists.first.name}',
+        strapline: 'Because you follow them on Spotify',
+        items: artists.first.related,
+      ),
+    if (fresh.length >= 3)
+      FlipShelf(
+        title: 'New from artists you follow',
+        strapline: 'From Spotify',
+        items: [for (final i in order.take(14)) fresh[i]],
+      ),
+    if (artists.length > 1 && artists[1].topTracks.length >= 4)
+      FlipShelf(
+        title: '${artists[1].name} essentials',
+        strapline: 'An artist you follow',
+        items: artists[1].topTracks.take(12).toList(),
+      ),
+  ];
+}
 
 enum SpotifyCollectionKind {
   playlist,

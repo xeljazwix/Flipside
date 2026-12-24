@@ -245,7 +245,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   Future<void> _toggleLikeFromNotification() async {
     final t = state.currentTrack;
-    if (t == null || !YouTubeMusicService.instance.isAuthenticated) return;
+    if (t == null ||
+        (!YouTubeMusicService.instance.isAuthenticated && !_ref.read(likesOnSpotifyProvider))) {
+      return;
+    }
     await _ref
         .read(libraryActionsProvider.notifier)
         .toggleSongLike(t, currentlyLiked: _currentLiked);
@@ -2012,6 +2015,18 @@ List<FlipTrack>? _unshuffled;
     final q = List<FlipTrack>.from(state.queue)
       ..insert((state.queueIndex + 1).clamp(0, state.queue.length), track);
     state = state.copyWith(queue: q);
+    _updateAudioHandler();
+    _saveSession();
+  }
+
+  void addAllToQueue(List<FlipTrack> tracks) {
+    final list = _clean(tracks);
+    if (list.isEmpty) return;
+    if (!state.hasTrack) {
+      playTrack(list.first, queue: list, queueIndex: 0);
+      return;
+    }
+    state = state.copyWith(queue: [...state.queue, ...list]);
     _updateAudioHandler();
     _saveSession();
   }

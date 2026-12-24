@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/neumorphic_theme.dart';
+import 'motion_level.dart';
 
 /// Fades and slides its child in once, staggered by [index].
 ///
@@ -43,9 +44,10 @@ class _FadeSlideInState extends State<FadeSlideIn> {
   @override
   Widget build(BuildContext context) {
     final child = widget.child;
-    if (!_animate) return child;
+    final motion = MotionLevel.of(context);
+    if (!_animate || motion == MotionLevel.off) return child;
     final index = widget.index;
-    final offsetY = widget.offsetY;
+    final offsetY = motion == MotionLevel.full ? widget.offsetY : 0.0;
     final delay = math.min(index, 10) * 45;
     final total = 420 + delay;
     return TweenAnimationBuilder<double>(
@@ -110,7 +112,7 @@ class _PressableState extends State<Pressable> {
               widget.onLongPress!();
             },
       child: AnimatedScale(
-        scale: _down ? widget.pressedScale : 1,
+        scale: _down && MotionLevel.of(context) == MotionLevel.full ? widget.pressedScale : 1,
         duration: NeuTheme.animFast,
         curve: Curves.easeOut,
         child: widget.child,

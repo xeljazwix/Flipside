@@ -1,3 +1,4 @@
+> **iPhone build.** This private copy also runs on iPhone. See [docs/IPHONE.md](docs/IPHONE.md).
 <div align="center">
 
 <picture>

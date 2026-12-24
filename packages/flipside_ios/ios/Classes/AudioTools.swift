@@ -59,7 +59,7 @@ enum SystemVolume {
     Int((AVAudioSession.sharedInstance().outputVolume * Float(max)).rounded())
   }
 
-  private static func slider() -> UISlider? {
+  private static func findSlider() -> UISlider? {
     if view?.window == nil, let window = Screen.window {
       view?.removeFromSuperview()
       let v = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 120, height: 40))
@@ -74,7 +74,7 @@ enum SystemVolume {
 
   static func set(_ value: Float) {
     let existed = view?.window != nil
-    guard let slider = slider() else { return }
+    guard let slider = findSlider() else { return }
     if existed {
       slider.value = value
     } else {
@@ -173,6 +173,7 @@ enum SilenceFinder {
       let rate = stream.mSampleRate > 0 ? stream.mSampleRate : 48_000
       let startMs = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(buffer)) * 1000
       let length = CMBlockBufferGetDataLength(block)
+      if length < 2 { continue }
       var samples = [Int16](repeating: 0, count: length / 2)
       let copied = samples.withUnsafeMutableBytes {
         CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)

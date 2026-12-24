@@ -501,6 +501,7 @@ class StreamService {
     List<AudioAddon> audioAddons = const [],
     List<String> sourceOrder = const [],
     bool forDownload = false,
+    Set<String> skipSources = const {},
   }) =>
       _extractByPriority(
         videoId,
@@ -513,7 +514,7 @@ class StreamService {
         jiosaavnEnabled: jiosaavnEnabled,
         audioAddons: audioAddons,
         sourceOrder: sourceOrder,
-        skipSources: const {},
+        skipSources: skipSources,
         directOnly: true,
         forDownload: forDownload,
       );

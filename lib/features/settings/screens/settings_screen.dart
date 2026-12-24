@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/recap/recap_provider.dart';
 import '../../../core/support/platform.dart';
+import '../../../core/ui/kit/motion_level.dart';
 import '../../../core/api/animated_artwork.dart';
 import '../../../core/api/download_service.dart';
 import '../../../core/api/motion_source.dart';
@@ -383,6 +385,16 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: 'Nav bar and mini player take the blurred artwork',
               value: look.chromeArtwork,
               onChanged: (v) => lookN.update((s) => s.copyWith(chromeArtwork: v)),
+            ),
+            _Block(
+              title: 'Animations',
+              child: NeuTabs(
+                margin: EdgeInsets.zero,
+                labels: [for (final m in MotionLevel.values) m.label],
+                index: look.motion.index,
+                onChanged: (v) =>
+                    lookN.update((s) => s.copyWith(motion: MotionLevel.values[v])),
+              ),
             ),
             if (!onIPhone) // ProMotion is always on there.
               _ToggleRow(
@@ -1105,6 +1117,36 @@ class SettingsScreen extends ConsumerWidget {
                       },
               );
             }),
+      ]),
+      _Group('HISTORY', [
+            _NavRow(
+              icon: Icons.insights_rounded,
+              title: 'Recap',
+              value: 'Your weeks, months and years',
+              onTap: () => AppRouter.router.push(AppRouter.recap),
+            ),
+            Consumer(builder: (context, ref, _) => _ToggleRow(
+                  icon: Icons.history_rounded,
+                  title: 'Keep a listening history',
+                  subtitle: 'Makes your recaps. Stays on this $deviceNoun',
+                  value: ref.watch(keepHistoryProvider),
+                  onChanged: ref.read(keepHistoryProvider.notifier).set,
+                )),
+            _NavRow(
+              icon: Icons.delete_sweep_outlined,
+              title: 'Clear listening history',
+              onTap: () async {
+                final ok = await _confirm(
+                    context,
+                    'Clear listening history?',
+                    'Every play counted for your recaps is removed from this $deviceNoun. '
+                        "This can't be undone.",
+                    action: 'Clear');
+                if (ok != true) return;
+                await ref.read(playHistoryProvider).clear();
+                if (context.mounted) showToast(context, 'Listening history cleared');
+              },
+            ),
       ]),
       _Group('STORAGE', [
             _ToggleRow(

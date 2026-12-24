@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../api/offline_covers.dart';
 import '../../models/music_models.dart';
 import '../../theme/neumorphic_theme.dart';
 
@@ -72,7 +73,17 @@ class Artwork extends StatelessWidget {
             memCacheWidth: px,
             fadeInDuration: const Duration(milliseconds: 260),
             placeholder: (_, _) => placeholder(),
-            errorWidget: (_, _, _) => placeholder(),
+            errorWidget: (_, _, _) {
+              final saved = OfflineCovers.of(src);
+              return saved == null
+                  ? placeholder()
+                  : Image.file(saved,
+                      width: width,
+                      height: height,
+                      fit: fit,
+                      cacheWidth: px,
+                      errorBuilder: (_, _, _) => placeholder());
+            },
           );
 
     if (circle) return ClipOval(child: img);

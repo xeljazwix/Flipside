@@ -16,6 +16,7 @@ import 'core/player/audio_handler.dart';
 import 'core/player/player_provider.dart';
 import 'core/recap/recap_provider.dart';
 import 'core/support/platform.dart';
+import 'core/ui/kit/motion_level.dart';
 import 'core/ui/screen_shape.dart';
 import 'core/ui/widgets/launch_intro.dart';
 import 'core/debug/app_log.dart';
@@ -115,6 +116,7 @@ class FlipsideApp extends ConsumerWidget {
         ? appearance.fixedAccent
         : dynamicAccent;
     NeuTheme.depth = appearance.depth;
+    MotionLevel.chosen = appearance.motion;
     ScreenShape.setHighRefresh(appearance.highRefresh);
     // Background tint / AMOLED: must be set before the themes are built.
     NeuTheme.applyPalette(tint: appearance.tint, amoled: appearance.amoled, artwork: dynamicAccent);
@@ -129,7 +131,15 @@ class FlipsideApp extends ConsumerWidget {
       // (the accent follows the artwork).
       themeAnimationDuration: Duration.zero,
       routerConfig: AppRouter.router,
-      builder: (context, child) => LaunchIntro(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        return MediaQuery(
+          data: media.copyWith(
+            disableAnimations: media.disableAnimations || appearance.motion != MotionLevel.full,
+          ),
+          child: LaunchIntro(child: child ?? const SizedBox.shrink()),
+        );
+      },
       debugShowCheckedModeBanner: false,
     );
   }

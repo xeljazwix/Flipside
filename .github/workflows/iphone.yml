@@ -1,0 +1,71 @@
+# Builds the unsigned .ipa for sideloading. Only runs when started by hand:
+# macOS minutes count ten times against the account's monthly allowance.
+name: iPhone build
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulator:
+        description: Run it in the simulator and take screenshots instead
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.4
+
+jobs:
+  ipa:
+    if: ${{ !inputs.simulator }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build ios --release --no-codesign
+      - name: Pack the .ipa
+        run: |
+          mkdir -p out/Payload
+          cp -R build/ios/iphoneos/Runner.app out/Payload/
+          /usr/libexec/PlistBuddy -c 'Print' out/Payload/Runner.app/Info.plist
+          ls out/Payload/Runner.app out/Payload/Runner.app/Frameworks
+          cd out && zip -qry Flipside.ipa Payload && ls -la Flipside.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flipside
+          path: out/Flipside.ipa
+          retention-days: 14
+          compression-level: 0
+
+  simulator:
+    if: ${{ inputs.simulator }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build ios --simulator --debug
+      - name: Run it
+        run: bash tools/simulator_run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator
+          path: shots
+          retention-days: 7

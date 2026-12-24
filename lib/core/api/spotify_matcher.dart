@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/music_models.dart';
+import 'spotify_service.dart';
 import 'youtube_music_service.dart';
 
 /// Finds the YouTube Music recording of a Spotify track, so Spotify songs
@@ -39,6 +40,39 @@ class SpotifyMatcher {
     }
     return null;
   }
+
+  /// Spotify ids found for YouTube songs in this session.
+  final Map<String, String> _reverse = {};
+
+  /// The Spotify id of [track]: its own, the one it was matched from, or the
+  /// best search result. Null when Spotify has no confident match.
+  Future<String?> spotifyIdFor(FlipTrack track) async {
+    if (track.isSpotify) return track.id;
+    await _load();
+    final known = _reverse[track.id] ?? cachedSpotifyIdForYoutube(track.id);
+    if (known != null) return known;
+    final artist = track.artists.isNotEmpty ? track.artists.first.name : track.artistName;
+    final found = await SpotifyService.instance
+        .searchType('${baseTitle(track.title)} $artist'.trim(), 'track');
+    String? best;
+    var bestScore = 0;
+    for (final c in found.tracks) {
+      final s = score(c, track);
+      if (s > bestScore) {
+        best = c.id;
+        bestScore = s;
+      }
+    }
+    if (best != null) _reverse[track.id] = best;
+    return best;
+  }
+
+  /// The Spotify id of a song known only by [id], without asking Spotify.
+  String? knownSpotifyId(String id) =>
+      isSpotifyId(id) ? id : _reverse[id] ?? cachedSpotifyIdForYoutube(id);
+
+  /// Spotify ids have 22 characters, YouTube's 11.
+  static bool isSpotifyId(String id) => id.length == 22;
 
   /// The YouTube Music track for [track]. YouTube tracks come back as is;
   /// null when a Spotify track has no confident match.

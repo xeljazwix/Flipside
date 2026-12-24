@@ -5,7 +5,7 @@ import '../../core/support/links.dart';
 import '../../core/ui/kit/detail_scaffold.dart';
 import 'about_widgets.dart';
 
-const _points = [
+final _points = [
   (
     Icons.cloud_off_rounded,
     'No Flipside server',

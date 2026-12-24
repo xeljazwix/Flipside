@@ -339,7 +339,7 @@ class _RecapStoryState extends ConsumerState<RecapStory> with SingleTickerProvid
         return [
           _kicker('Your top songs'),
           for (final (i, s) in r.topSongs.take(5).indexed)
-            _ranked(i, s.thumbnail, s.title, '${s.artist} · ${playsText(s.plays)}'),
+            _ranked(i, s.thumbnail, s.title, '${isolated(s.artist)} · ${playsText(s.plays)}'),
         ];
       case StorySlide.topArtist:
         final a = r.topArtists.first;

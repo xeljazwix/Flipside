@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/library/providers/library_provider.dart';
+import '../../../features/spotify/spotify_providers.dart';
+import '../../api/spotify_matcher.dart';
+import '../../api/spotify_service.dart';
 import '../../api/youtube_music_service.dart';
 import '../../models/music_models.dart';
 import '../../theme/neumorphic_theme.dart';
@@ -71,6 +74,30 @@ class _AddToPlaylistSheetState extends ConsumerState<_AddToPlaylistSheet> {
         icon: ok ? Icons.playlist_add_check_rounded : Icons.error_outline);
   }
 
+  Future<void> _pickSpotify(FlipPlaylist p) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    String message;
+    var ok = false;
+    try {
+      final id = await SpotifyMatcher.instance.spotifyIdFor(widget.source.track!);
+      if (id == null) {
+        message = "Couldn't find this song on Spotify";
+      } else {
+        await SpotifyService.instance.addToPlaylist(p.id, [id]);
+        ok = true;
+        message = 'Added to ${p.title} on Spotify';
+      }
+    } catch (e) {
+      debugPrint('[Playlists] Spotify add failed: $e');
+      message = "Couldn't add to ${p.title}";
+    }
+    if (!mounted) return;
+    Navigator.pop(context);
+    showToast(context, message,
+        icon: ok ? Icons.playlist_add_check_rounded : Icons.error_outline, error: ok ? null : true);
+  }
+
   Future<void> _createNew() async {
     final controller = TextEditingController(
         text: widget.source.track == null ? widget.source.label : '');
@@ -113,8 +140,46 @@ class _AddToPlaylistSheetState extends ConsumerState<_AddToPlaylistSheet> {
         icon: id != null ? Icons.playlist_add_check_rounded : Icons.error_outline);
   }
 
+  Widget _section(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
+        child: Text(title, style: NeuTheme.label(context)),
+      );
+
+  List<Widget> _rows(
+    AsyncValue<List<FlipPlaylist>> playlists,
+    bool Function(FlipPlaylist) takes,
+    void Function(FlipPlaylist) onPick,
+  ) =>
+      playlists.when(
+        loading: () => const [SkeletonTrackList(count: 4)],
+        error: (e, _) => const [
+          MessageState(icon: Icons.cloud_off_rounded, title: "Couldn't load your playlists"),
+        ],
+        data: (list) => [
+          for (final p in list.where(takes))
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              leading: Artwork.square(p.thumbnailUrl,
+                  size: 46, radius: 12, placeholderIcon: Icons.queue_music_rounded),
+              title: Text(p.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: NeuTheme.body(context, size: 15, weight: FontWeight.w500)),
+              subtitle: p.author == null
+                  ? null
+                  : Text(p.author!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NeuTheme.caption(context)),
+              onTap: _busy ? null : () => onPick(p),
+            ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
+    // Only single songs go to Spotify; whole YouTube playlists stay there.
+    final onSpotify = widget.source.track != null && ref.watch(spotifyConnectedProvider);
     final signedIn = YouTubeMusicService.instance.isAuthenticated;
     final playlists = ref.watch(libraryPlaylistsProvider);
 
@@ -159,72 +224,53 @@ class _AddToPlaylistSheetState extends ConsumerState<_AddToPlaylistSheet> {
               ],
             ),
           ),
-          if (!signedIn)
+          if (!signedIn && !onSpotify)
             const MessageState(
               icon: Icons.lock_outline_rounded,
               title: 'Sign in to use playlists',
               message: 'Connect your account from the Library tab.',
             )
-          else ...[
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: NeuTheme.accentColor(context).withAlpha(40),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(Icons.add_rounded, color: NeuTheme.accentColor(context)),
-              ),
-              title: Text('New playlist',
-                  style: NeuTheme.body(context, size: 15, weight: FontWeight.w600)),
-              onTap: _busy ? null : _createNew,
-            ),
+          else
             Flexible(
-              child: playlists.when(
-                loading: () => const SkeletonTrackList(count: 4),
-                error: (e, _) => const MessageState(
-                  icon: Icons.cloud_off_rounded,
-                  title: "Couldn't load your playlists",
-                ),
-                data: (list) {
-                  // Liked Music, mixes and Episodes can't take manual adds.
-                  final targets = list
-                      .where((p) =>
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(bottom: 16),
+                children: [
+                  if (signedIn) ...[
+                    if (onSpotify) _section('YOUTUBE MUSIC'),
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                      leading: Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: NeuTheme.accentColor(context).withAlpha(40),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.add_rounded, color: NeuTheme.accentColor(context)),
+                      ),
+                      title: Text('New playlist',
+                          style: NeuTheme.body(context, size: 15, weight: FontWeight.w600)),
+                      onTap: _busy ? null : _createNew,
+                    ),
+                    ..._rows(
+                      playlists,
+                      // Liked Music, mixes and Episodes can't take manual adds.
+                      (p) =>
                           p.id != 'LM' &&
                           p.id != 'SE' &&
                           !p.id.startsWith('RD') &&
-                          p.id != widget.source.playlistId)
-                      .toList();
-                  return ListView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.only(bottom: 16),
-                    itemCount: targets.length,
-                    itemBuilder: (context, i) {
-                      final p = targets[i];
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                        leading: Artwork.square(p.thumbnailUrl,
-                            size: 46, radius: 12, placeholderIcon: Icons.queue_music_rounded),
-                        title: Text(p.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NeuTheme.body(context, size: 15, weight: FontWeight.w500)),
-                        subtitle: p.author == null
-                            ? null
-                            : Text(p.author!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NeuTheme.caption(context)),
-                        onTap: _busy ? null : () => _pick(p),
-                      );
-                    },
-                  );
-                },
+                          p.id != widget.source.playlistId,
+                      _pick,
+                    ),
+                  ],
+                  if (onSpotify) ...[
+                    _section('SPOTIFY'),
+                    ..._rows(ref.watch(spotifyEditablePlaylistsProvider), (_) => true, _pickSpotify),
+                  ],
+                ],
               ),
             ),
-          ],
         ],
       ),
     );

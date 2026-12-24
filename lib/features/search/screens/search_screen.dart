@@ -34,9 +34,9 @@ import '../providers/search_history.dart';
 final moodCategoriesProvider = FutureProvider((ref) =>
     YouTubeMusicService.instance.getMoodCategories());
 
-enum _Filter { all, songs, albums, artists, playlists }
+enum _Filter { all, songs, videos, albums, artists, playlists }
 
-const _filterLabels = ['All', 'Songs', 'Albums', 'Artists', 'Playlists'];
+const _filterLabels = ['All', 'Songs', 'Videos', 'Albums', 'Artists', 'Playlists'];
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -143,19 +143,35 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Future<Object?> _searchYouTube(String q, _Filter f) async {
     final yt = YouTubeMusicService.instance;
     return switch (f) {
-      _Filter.all => await yt.search(q),
+      _Filter.all => await _searchAll(q),
       _Filter.songs => await yt.searchSongs(q, limit: 40),
+      _Filter.videos => await yt.searchVideos(q, limit: 40),
       _Filter.albums => await yt.searchAlbums(q, limit: 40),
       _Filter.artists => await yt.searchArtists(q, limit: 40),
       _Filter.playlists => await yt.searchPlaylists(q, limit: 40),
     };
   }
 
+  /// The mixed results, with a shelf of videos added when it is there in time.
+  Future<Object?> _searchAll(String q) async {
+    final yt = YouTubeMusicService.instance;
+    final videos = yt
+        .searchVideos(q, limit: 12)
+        .timeout(const Duration(seconds: 6))
+        .catchError((_) => <FlipTrack>[]);
+    final r = await yt.search(q);
+    _videos = await videos;
+    return r;
+  }
+
+  List<FlipTrack> _videos = const [];
+
   Future<Object?> _searchSpotify(String q, _Filter f) async {
     final sp = SpotifyService.instance;
     return switch (f) {
       _Filter.all => await sp.search(q),
       _Filter.songs => (await sp.searchType(q, 'track')).tracks,
+      _Filter.videos => const <FlipTrack>[],
       _Filter.albums => (await sp.searchType(q, 'album')).albums,
       _Filter.artists => (await sp.searchType(q, 'artist')).artists,
       _Filter.playlists => (await sp.searchType(q, 'playlist')).playlists,
@@ -170,6 +186,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void _setSource(FlipSource s) {
     setState(() {
       _pickedSource = s;
+      // Spotify has no music videos.
+      if (s == FlipSource.spotify && _filter == _Filter.videos) _filter = _Filter.all;
     });
     _loadFilter(_filter);
   }
@@ -215,6 +233,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         source: _source,
         showSourceSwitch: spotifyOn,
         result: _results[_key(_filter)],
+        videos: _source == FlipSource.youtube ? _videos : const [],
         loading: _loading && !_results.containsKey(_key(_filter)),
         onFilter: _setFilter,
         onSource: _setSource,
@@ -747,6 +766,7 @@ class _ResultsView extends ConsumerWidget {
   final FlipSource source;
   final bool showSourceSwitch;
   final Object? result;
+  final List<FlipTrack> videos;
   final bool loading;
   final ValueChanged<_Filter> onFilter;
   final ValueChanged<FlipSource> onSource;
@@ -762,6 +782,7 @@ class _ResultsView extends ConsumerWidget {
     required this.source,
     required this.showSourceSwitch,
     required this.result,
+    required this.videos,
     required this.loading,
     required this.onFilter,
     required this.onSource,
@@ -771,7 +792,10 @@ class _ResultsView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const filters = _Filter.values;
+    final filters = [
+      for (final f in _Filter.values)
+        if (f != _Filter.videos || source == FlipSource.youtube) f,
+    ];
     final List<Widget> slivers;
     if (loading) {
       slivers = [
@@ -931,6 +955,10 @@ class _ResultsView extends ConsumerWidget {
             ),
           ),
         ),
+      ],
+      if (videos.isNotEmpty) ...[
+        SliverToBoxAdapter(child: header('Videos', _Filter.videos)),
+        SliverToBoxAdapter(child: MediaCardRow(items: videos, cardWidth: 130)),
       ],
       if (r.artists.isNotEmpty) ...[
         SliverToBoxAdapter(child: header('Artists', _Filter.artists)),

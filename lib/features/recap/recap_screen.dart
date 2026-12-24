@@ -321,7 +321,7 @@ class _RecapBody extends ConsumerWidget {
                     rank: n + 1,
                     image: a.thumbnail,
                     title: a.title,
-                    subtitle: '${a.artist} · ${formatMinutes(a.listened)} min',
+                    subtitle: '${isolated(a.artist)} · ${formatMinutes(a.listened)} min',
                     onTap: (a.id ?? '').isEmpty
                         ? null
                         : () => AppRouter.router.push('/album/${a.id}'),

@@ -159,7 +159,7 @@ void main() {
     const top = SongStat(id: 'a', title: 'Loop', artist: 'A', plays: 6);
     final repeat = ListenerType.of(plays: 20, artists: 5, peakHour: 12, top: top);
     expect(repeat.name, 'On repeat');
-    expect(repeat.line, '"Loop" played 6 times. Some songs just stay.');
+    expect(repeat.line, '"${isolated('Loop')}" played 6 times. Some songs just stay.');
     expect(ListenerType.of(plays: 30, artists: 25, peakHour: 12).name, 'The explorer');
     expect(ListenerType.of(plays: 12, artists: 6, peakHour: 23).name, 'Night owl');
     expect(ListenerType.of(plays: 12, artists: 6, peakHour: 7).name, 'Early bird');
