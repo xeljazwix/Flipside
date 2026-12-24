@@ -17,12 +17,8 @@ id=$(xcrun simctl list devices available -j |
   python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in sorted(d, reverse=True) for x in d[r] if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'iOS' in r))")
 xcrun simctl boot "$id"
 xcrun simctl bootstatus "$id" -b
-flutter test integration_test/app_test.dart -d "$id" --dart-define=SOUNDS="$PWD/sounds" 2>&1 |
-  tee shots/test.log |
-  while IFS= read -r line; do
-    echo "$line"
-    if [[ $line == *"SHOT "* ]]; then
-      name=${line##*SHOT }
-      xcrun simctl io "$id" screenshot "shots/${name//[^a-z]/}.png" >/dev/null 2>&1 || true
-    fi
-  done
+# The test prints everything at the end, so pictures are taken by the clock.
+( n=100; while true; do xcrun simctl io "$id" screenshot "shots/$n.png" >/dev/null 2>&1 || true; n=$((n + 1)); sleep 3; done ) &
+camera=$!
+trap 'kill $camera 2>/dev/null || true' EXIT
+flutter test integration_test/app_test.dart -d "$id" --dart-define=SOUNDS="$PWD/sounds" 2>&1 | tee shots/test.log
