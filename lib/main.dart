@@ -9,6 +9,7 @@ import 'core/networking/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_provider.dart';
 import 'core/theme/neumorphic_theme.dart';
+import 'core/api/download_service.dart';
 import 'core/api/youtube_music_service.dart';
 import 'core/car/car_browser.dart';
 import 'core/car/car_ids.dart';
@@ -92,6 +93,10 @@ void main() async {
   // The screen's corner radius, once the window is attached (liquid glass
   // top bars follow it).
   WidgetsBinding.instance.addPostFrameCallback((_) => ScreenShape.load());
+
+  // Learns which covers are saved beside downloads, for when there is no
+  // network.
+  unawaited(DownloadService.instance.listDownloads().then((_) {}, onError: (_) {}));
 
   // Counted plays are written when the app leaves the screen: the system may
   // end it in the background without telling.

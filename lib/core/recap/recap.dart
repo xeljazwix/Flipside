@@ -81,6 +81,9 @@ class SongStat {
   final String? album;
   final String? albumId;
   final String? thumbnail;
+
+  /// Seconds, when a play knew it.
+  final double? duration;
   final int plays;
   final double listened;
 
@@ -92,6 +95,7 @@ class SongStat {
     this.album,
     this.albumId,
     this.thumbnail,
+    this.duration,
     this.plays = 0,
     this.listened = 0,
   });
@@ -105,8 +109,12 @@ class SongStat {
         albumName: album,
         albumId: albumId,
         thumbnailUrl: thumbnail,
+        duration: _seconds(duration),
       );
 }
+
+Duration? _seconds(double? s) =>
+    s == null || s <= 0 ? null : Duration(milliseconds: (s * 1000).round());
 
 class ArtistStat {
   final String name;
@@ -266,6 +274,7 @@ class Recap {
           album: g.last.album,
           albumId: g.last.albumId,
           thumbnail: _last(g, (p) => p.thumbnail),
+          duration: g.last.duration,
           plays: g.length,
           listened: _sum(g),
         ),
@@ -479,7 +488,7 @@ List<FlipShelf> tasteShelves(List<PlayEvent> plays, {required bool signedIn}) {
         albumName: p.album,
         albumId: p.albumId,
         thumbnailUrl: p.thumbnail,
-        duration: p.duration == null ? null : Duration(milliseconds: (p.duration! * 1000).round()),
+        duration: _seconds(p.duration),
       );
   PlayEvent latest(List<PlayEvent> g) => g.reduce((a, b) => b.at.isAfter(a.at) ? b : a);
 

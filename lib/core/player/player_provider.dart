@@ -795,6 +795,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
+  /// Puts the output back at the rate the settings ask for (none, usually).
+  void syncSampleRate() => _syncUsbDac();
+
   void _syncUsbDac([StreamResult? stream]) {
     final active = stream ?? state.activeStream;
     unawaited(AudioOutputActions.configureUsbDac(
@@ -2244,7 +2247,16 @@ static const _headphoneTypes = {
       _subscriptions.add(session.becomingNoisyEventStream.listen((_) {
         // Headphones unplugged or Bluetooth dropped: stop at once, without a
         // fade on the speaker.
-        if (!_pb.pauseOnDisconnect || !state.isPlaying) return;
+        if (!state.isPlaying) return;
+        if (!_pb.pauseOnDisconnect) {
+          // iOS stops the sound by itself here; the listener wants it to go on.
+          if (onIPhone) {
+            Future.delayed(const Duration(milliseconds: 300), () {
+              if (mounted && state.isPlaying) _safePlay(_cur);
+            });
+          }
+          return;
+        }
         _pausedByUnplug = true;
         unawaited(pause(fade: false));
       }));

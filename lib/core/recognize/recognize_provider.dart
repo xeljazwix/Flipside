@@ -10,6 +10,7 @@ import 'package:record/record.dart';
 
 import '../api/spotify_matcher.dart';
 import '../models/music_models.dart';
+import '../player/player_provider.dart';
 import '../support/platform.dart';
 import 'mic_spectrum.dart';
 import 'recognize_history.dart';
@@ -248,6 +249,8 @@ class RecognizeNotifier extends StateNotifier<RecognizeState> {
         try {
           final session = await AudioSession.instance;
           await session.configure(const AudioSessionConfiguration.music());
+          // It also asked for 16 kHz, which would dull everything after it.
+          if (mounted) _ref.read(playerProvider.notifier).syncSampleRate();
         } catch (_) {}
       }
     }

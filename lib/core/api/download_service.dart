@@ -149,6 +149,7 @@ class DownloadService {
         'albumId': track.albumId,
         'thumb': track.largeThumbnail ?? track.thumbnailUrl,
         'duration': track.duration?.inSeconds,
+        if (stream.duration != null) 'ms': stream.duration!.inMilliseconds,
         'quality': quality.name,
         'bitrate': stream.bitrate,
         'mime': stream.mimeType,
@@ -234,6 +235,7 @@ class DownloadService {
     String? sourceName;
     int? bitDepth;
     int? sampleRate;
+    Duration? duration;
     try {
       final meta = File('${dir.path}/$videoId.json');
       if (await meta.exists()) {
@@ -252,6 +254,11 @@ class DownloadService {
           }
           bitDepth = (j['bitDepth'] as num?)?.toInt();
           sampleRate = (j['sampleRate'] as num?)?.toInt();
+          final ms = (j['ms'] as num?)?.toInt();
+          final seconds = (j['duration'] as num?)?.toInt();
+          duration = ms != null
+              ? Duration(milliseconds: ms)
+              : (seconds == null ? null : Duration(seconds: seconds));
         }
       }
     } catch (_) {}
@@ -260,6 +267,7 @@ class DownloadService {
       mimeType: mime,
       bitrate: bitrate,
       itag: itag,
+      duration: duration,
       isLocalFile: true,
       source: source,
       sourceName: sourceName,

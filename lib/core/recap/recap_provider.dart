@@ -22,10 +22,16 @@ final playLogRevisionProvider = StateProvider<int>((_) => 0);
 /// "Keep a listening history" (Settings, Storage). On unless turned off.
 class KeepHistoryNotifier extends StateNotifier<bool> {
   KeepHistoryNotifier() : super(true) {
-    SharedPreferences.getInstance().then((p) {
+    loaded = SharedPreferences.getInstance().then((p) {
       if (mounted) state = p.getBool(_key) ?? true;
+      isLoaded = true;
     });
   }
+
+  bool isLoaded = false;
+
+  /// Done once the saved choice is in [state].
+  late final Future<void> loaded;
 
   static const _key = 'recap.keepHistory';
 
@@ -51,6 +57,11 @@ class PlayHistory {
   Timer? _timer;
 
   void _add(PlayEvent play) {
+    final choice = _ref.read(keepHistoryProvider.notifier);
+    if (!choice.isLoaded) {
+      choice.loaded.then((_) => _add(play));
+      return;
+    }
     if (!_ref.read(keepHistoryProvider)) return;
     _ref.read(playLogProvider).add(play);
     _ref.read(playLogRevisionProvider.notifier).state++;
@@ -124,6 +135,7 @@ class RecentSongsNotifier extends StateNotifier<List<FlipTrack>> {
 
   Future<void> add(FlipTrack track) async {
     await _loaded;
+    await _ref.read(keepHistoryProvider.notifier).loaded;
     if (!mounted || !_ref.read(keepHistoryProvider)) return;
     if (state.firstOrNull?.id == track.id) return;
     state = [track, ...state.where((t) => t.id != track.id)].take(_limit).toList();

@@ -117,7 +117,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       _query = query;
       _filter = filter ?? _Filter.all;
       _results.clear();
+      _videos = const [];
     });
+    if (_source == FlipSource.youtube) unawaited(_loadVideos(query));
     await _loadFilter(_filter);
   }
 
@@ -143,7 +145,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Future<Object?> _searchYouTube(String q, _Filter f) async {
     final yt = YouTubeMusicService.instance;
     return switch (f) {
-      _Filter.all => await _searchAll(q),
+      _Filter.all => await yt.search(q),
       _Filter.songs => await yt.searchSongs(q, limit: 40),
       _Filter.videos => await yt.searchVideos(q, limit: 40),
       _Filter.albums => await yt.searchAlbums(q, limit: 40),
@@ -152,16 +154,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     };
   }
 
-  /// The mixed results, with a shelf of videos added when it is there in time.
-  Future<Object?> _searchAll(String q) async {
-    final yt = YouTubeMusicService.instance;
-    final videos = yt
-        .searchVideos(q, limit: 12)
-        .timeout(const Duration(seconds: 6))
-        .catchError((_) => <FlipTrack>[]);
-    final r = await yt.search(q);
-    _videos = await videos;
-    return r;
+  /// The videos shelf of the mixed results. It comes on its own, so it never
+  /// holds the rest up.
+  Future<void> _loadVideos(String q) async {
+    try {
+      final found = await YouTubeMusicService.instance.searchVideos(q, limit: 12);
+      if (mounted && _query == q) setState(() => _videos = found);
+    } catch (_) {
+      // The other results stand without it.
+    }
   }
 
   List<FlipTrack> _videos = const [];
@@ -189,6 +190,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       // Spotify has no music videos.
       if (s == FlipSource.spotify && _filter == _Filter.videos) _filter = _Filter.all;
     });
+    final q = _query;
+    if (s == FlipSource.youtube && q != null && _videos.isEmpty) unawaited(_loadVideos(q));
     _loadFilter(_filter);
   }
 

@@ -135,8 +135,13 @@ final class ImageTools: FlipsideMethodHandler {
     sheet.popoverPresentationController?.sourceView = top.view
     sheet.popoverPresentationController?.sourceRect = CGRect(
       x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
+    // Backing out of one app's own screen can end here with the sheet still
+    // open, so it may be called again: answer once, and leave the file to the
+    // system, which empties this folder itself.
+    var answered = false
     sheet.completionWithItemsHandler = { _, done, _, _ in
-      try? FileManager.default.removeItem(at: folder)
+      if answered { return }
+      answered = true
       result(done)
     }
     top.present(sheet, animated: true)

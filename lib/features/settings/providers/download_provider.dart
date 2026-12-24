@@ -64,7 +64,7 @@ class DownloadNotifier extends StateNotifier<Map<String, DownloadState>> {
     if (!mounted) return;
     final track = state[videoId]?.track;
     // A last report from a download that was just cancelled.
-    if (!_running.containsKey(videoId) && progress != 1.0) return;
+    if ((_running[videoId]?.isCancelled ?? true) && progress != 1.0) return;
     state = {
       ...state,
       videoId: progress == 1.0
@@ -134,8 +134,12 @@ class DownloadNotifier extends StateNotifier<Map<String, DownloadState>> {
   }
 
   void _pump() {
-    while (_running.length < _atOnce && _queue.isNotEmpty) {
-      unawaited(_download(_queue.removeAt(0)));
+    while (_running.length < _atOnce) {
+      // A song cancelled and asked for again waits until its first run has
+      // let go; that run's end pumps the queue again.
+      final i = _queue.indexWhere((t) => !_running.containsKey(t.id));
+      if (i < 0) return;
+      unawaited(_download(_queue.removeAt(i)));
     }
   }
 

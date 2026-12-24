@@ -150,7 +150,7 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
               message: ref.watch(keepHistoryProvider)
                   ? 'Flipside counts the songs you play on this $deviceNoun. '
                       'Play some music and your recap fills up as you go.'
-                  : 'Your listening history is off. Turn it on in Settings, Storage.',
+                  : 'Your listening history is off. Turn it on in Settings, History.',
             ),
           )
         else

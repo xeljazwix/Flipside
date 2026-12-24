@@ -158,6 +158,9 @@ class _SpotifyWebViewLoginScreenState
             }
           },
           onWebResourceError: (error) {
+            // iOS reports a load replaced by the next one (a redirect, a
+            // refresh) as an error too; the page is fine.
+            if (onIPhone && const {-999, 102}.contains(error.errorCode)) return;
             if ((error.isForMainFrame ?? false) && mounted && !_done) {
               setState(() {
                 _isLoading = false;
