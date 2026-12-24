@@ -50,3 +50,7 @@ app.*.map.json
 
 # Local notes (kept on disk, never published)
 CLAUDE.md
+
+# Made by tools/simulator_run.sh
+/shots/
+/sounds/

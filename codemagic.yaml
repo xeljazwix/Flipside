@@ -38,11 +38,6 @@ workflows:
     environment: *environment
     scripts:
       - *packages
-      - name: Build for the simulator
-        script: |
-          set -o pipefail
-          mkdir -p shots
-          flutter build ios --simulator --debug 2>&1 | tee shots/build.log
       - name: Run it
         script: bash tools/simulator_run.sh
     artifacts:
