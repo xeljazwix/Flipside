@@ -1122,7 +1122,7 @@ class SettingsScreen extends ConsumerWidget {
             _NavRow(
               icon: Icons.insights_rounded,
               title: 'Recap',
-              value: 'Your weeks, months and years',
+              value: 'Week, month, year',
               onTap: () => AppRouter.router.push(AppRouter.recap),
             ),
             Consumer(builder: (context, ref, _) => _ToggleRow(

@@ -9,7 +9,7 @@ It is sideloaded, never published.
 iPhone apps only compile on macOS. Codemagic builds them (`codemagic.yaml`):
 start *iPhone .ipa* on the app's page there and download `Flipside.ipa` from
 its artifacts. *Simulator screenshots* runs the app in the simulator instead.
-Builds only start by hand. The free plan has 500 Mac minutes a month.
+Builds only start by hand. The free plan has 250 Mac minutes a month.
 
 *Actions > iPhone build* does the same on GitHub, but a macOS minute there
 counts as ten against the account's monthly allowance.

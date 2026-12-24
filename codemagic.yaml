@@ -1,4 +1,4 @@
-# Builds the unsigned .ipa for sideloading on Codemagic (500 free Mac minutes a
+# Builds the unsigned .ipa for sideloading on Codemagic (250 free Mac minutes a
 # month for personal accounts). No triggers: builds only start by hand.
 definitions:
   environment: &environment
