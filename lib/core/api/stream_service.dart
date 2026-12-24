@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../auth/auth_service.dart';
+import '../support/platform.dart';
 import 'audio_addon.dart';
 import 'audio_addon_service.dart';
 import 'download_service.dart';
@@ -451,8 +452,26 @@ class StreamService {
     AudioQuality.lossless: [251, 140, 250],
   };
 
+  /// The iPhone's player has no Opus or WebM: AAC only, 141 (256 kbps, for
+  /// Premium accounts) before 140 where quality counts.
+  static const Map<AudioQuality, List<int>> _appleItags = {
+    AudioQuality.low: [139, 140],
+    AudioQuality.medium: [140, 139],
+    AudioQuality.high: [141, 140],
+    AudioQuality.best: [141, 140],
+    AudioQuality.max: [141, 140],
+    AudioQuality.lossless: [141, 140],
+  };
+
+  /// Whether this device can decode [mimeType].
+  static bool canPlay(String mimeType) {
+    if (!onIPhone) return true;
+    final m = mimeType.toLowerCase();
+    return !(m.contains('webm') || m.contains('opus') || m.contains('vorbis') || m.contains('ogg'));
+  }
+
   static Map pickAudioFormat(List<Map> formats, AudioQuality quality) {
-    for (final itag in _preferredItags[quality]!) {
+    for (final itag in (onIPhone ? _appleItags : _preferredItags)[quality]!) {
       for (final f in formats) {
         if ((f['itag'] as num?)?.toInt() == itag) return f;
       }
@@ -724,6 +743,7 @@ class StreamService {
           .whereType<Map>()
           .where((f) =>
               (f['mimeType']?.toString() ?? '').startsWith('audio/') &&
+              canPlay(f['mimeType'].toString()) &&
               (f['url']?.toString().isNotEmpty ?? false))
           .toList();
       if (formats.isEmpty) return null;
@@ -748,7 +768,7 @@ class StreamService {
         mimeType: pick['mimeType'].toString(),
         bitrate: (pick['bitrate'] as num?)?.toInt() ?? 0,
         itag: (pick['itag'] as num?)?.toInt() ?? 0,
-        duration: secs != null ? Duration(seconds: secs) : null,
+        duration: exactDuration(pick) ?? (secs != null ? Duration(seconds: secs) : null),
         loudnessDb: ((data['playerConfig']?['audioConfig']?['loudnessDb'] ??
                 pick['loudnessDb']) as num?)
             ?.toDouble(),
@@ -758,6 +778,12 @@ class StreamService {
       debugPrint('[StreamService] ${c.name} ${c.version} failed: $e');
       return null;
     }
+  }
+
+  /// A format's own length in milliseconds; `lengthSeconds` is rounded.
+  static Duration? exactDuration(Map format) {
+    final ms = int.tryParse(format['approxDurationMs']?.toString() ?? '');
+    return ms == null || ms <= 0 ? null : Duration(milliseconds: ms);
   }
 
   Future<StreamResult?> _extractWithExplode(
@@ -771,7 +797,10 @@ class StreamService {
           ytClients: clients,
         );
 
-        final audioStreams = manifest.audioOnly.sortByBitrate().toList();
+        final audioStreams = manifest.audioOnly
+            .sortByBitrate()
+            .where((s) => canPlay(s.codec.toString()))
+            .toList();
         if (audioStreams.isEmpty) continue;
 
         final selected = _selectQuality(audioStreams, quality);

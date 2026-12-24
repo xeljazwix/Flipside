@@ -26,6 +26,8 @@ import '../api/spotify_matcher.dart';
 import '../api/youtube_music_service.dart';
 import '../library/library_actions.dart';
 import '../models/music_models.dart';
+import '../recap/recap_provider.dart';
+import '../support/platform.dart';
 import '../theme/appearance_provider.dart';
 import '../theme/theme_provider.dart';
 import 'audio_fx.dart';
@@ -122,7 +124,7 @@ class PlayerState {
   bool get canSkipPrevious => queueIndex > 0 || repeatMode == RepeatMode.all;
 }
 
-/// One of the two ExoPlayer instances. One deck plays; the other preloads
+/// One of the two players (ExoPlayer, or AVPlayer on iOS). One deck plays; the other preloads
 /// the next track, and both play at once while they crossfade.
 class _Deck {
   _Deck(this.id)
@@ -138,7 +140,8 @@ class _Deck {
   final ja.AudioPlayer player;
 
   /// Android audio session of this deck, which the effect chain attaches to.
-  int? session;
+  /// On iOS the chain is part of the player and there is nothing to wait for.
+  late int? session = onIPhone ? id + 1 : null;
 
   bool fxOn = false;
   int? fxSession;
@@ -364,6 +367,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         // Each state change notifies every player listener and re-runs
         // their selectors, so UI-facing position moves in 250 ms steps;
         // jumps (seek, new track) go through at once.
+        final heard = state.currentTrack;
+        if (heard != null && heard.id == d.trackId) {
+          _ref.read(playHistoryProvider).tracker.onPosition(
+                heard,
+                position: position,
+                duration: d.duration > Duration.zero ? d.duration : state.duration,
+                playing: state.isPlaying,
+              );
+        }
         final delta = (position - state.position).inMilliseconds;
         if (delta < 0 || delta >= 250) {
           state = state.copyWith(position: position);
@@ -410,7 +422,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         debugPrint('[Player] processing stream error: $e');
       }),
       p.androidAudioSessionIdStream.listen((session) {
-        if (!mounted) return;
+        if (!mounted || onIPhone) return;
         d.session = session;
         _applyVolume(d);
       }, onError: (Object e) {
@@ -655,6 +667,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   List<double> _fxLeft = const [];
   List<double> _fxRight = const [];
+
+  /// The same curve as filters, for the iOS chain (see [FxCurve.peaks]).
+  List<double> _peaksLeft = const [];
+  List<double> _peaksRight = const [];
   int _fxVersion = 0;
 
   void _buildCurve(PlaybackSettings s) {
@@ -671,6 +687,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (same(left, _fxLeft) && same(right, _fxRight)) return;
     _fxLeft = left;
     _fxRight = right;
+    _peaksLeft = FxCurve.peaks(s, left: true);
+    _peaksRight = FxCurve.peaks(s, left: false);
     _fxVersion++;
   }
 
@@ -685,7 +703,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (d.fxOn) {
         d.fxOn = false;
         d.fxSession = null;
-        unawaited(AudioFx.release(d.id));
+        unawaited(onIPhone ? d.player.setFlipsideFx(enabled: false) : AudioFx.release(d.id));
       }
       return false;
     }
@@ -699,6 +717,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     d.fxSession = session;
     d.fxVersion = _fxVersion;
     d.fxGainDb = fixedDb;
+    if (onIPhone) {
+      unawaited(d.player
+          .setFlipsideFx(
+            enabled: true,
+            gainDb: fixedDb,
+            left: _peaksLeft,
+            right: _peaksRight,
+          )
+          .catchError((Object e) => debugPrint('[Player] effects failed: $e')));
+      return true;
+    }
     unawaited(AudioFx.apply(
       deck: d.id,
       session: session,
@@ -977,6 +1006,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (fadeIn > Duration.zero) _ramp(d, 1, fadeIn, shape: _easeIn);
     if (outgoing != null) _retire(outgoing, fade: blend);
 
+    final started = state.currentTrack;
+    if (started != null) unawaited(_ref.read(recentSongsProvider.notifier).add(started));
+
     final stream = d.stream;
     if (_pb.usbBitPerfect && _usbActive) _syncUsbDac(stream);
     if (stream != null && (!stream.isLocalFile || stream.isCached)) {
@@ -1047,7 +1079,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       headers: stream.isLocalFile || stream.headers.isEmpty ? null : stream.headers,
     );
     try {
-      final ok = await _openSerial(d, source, gen);
+      final ok = await _openSerial(d, source, gen, known: stream.duration ?? track.duration);
       if (ok && d.trackId == track.id) d.ready = true;
       return ok && d.ready;
     } on ja.PlayerException catch (e) {
@@ -1058,20 +1090,39 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
-  Future<bool> _openSerial(_Deck d, ja.AudioSource source, int? gen) async {
+  /// [known] is the length the song should have. AVPlayer reads some of
+  /// YouTube's fragmented AAC files as twice as long, with silence after the
+  /// song; those are cut to their real length.
+  Future<bool> _openSerial(
+    _Deck d,
+    ja.UriAudioSource source,
+    int? gen, {
+    Duration? known,
+  }) async {
     final previous = d.openChain;
     final done = Completer<void>();
     d.openChain = done.future;
     try {
       await previous;
       if ((gen != null && gen != _playGeneration) || !mounted) return false;
-      await d.player.setAudioSource(source);
+      final length = await d.player.setAudioSource(source);
+      if (onIPhone && isDoubled(length, known) && (gen == null || gen == _playGeneration)) {
+        await d.player.setAudioSource(ja.ClippingAudioSource(child: source, end: length! ~/ 2));
+      }
       return gen == null || gen == _playGeneration;
     } on ja.PlayerInterruptedException {
       return false;
     } finally {
       done.complete();
     }
+  }
+
+  /// Whether a player's [length] is about twice the [known] one.
+  @visibleForTesting
+  static bool isDoubled(Duration? length, Duration? known) {
+    if (length == null || known == null || known < const Duration(seconds: 10)) return false;
+    final ratio = length.inMilliseconds / known.inMilliseconds;
+    return ratio > 1.9 && ratio < 2.1;
   }
 
   /// Finds where sound starts and ends in [track]. With [late], the track is
@@ -1081,8 +1132,18 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (!_pb.trimSilence) return;
     final duration = stream.duration ?? track.duration;
     if (duration == null || duration < const Duration(seconds: 20)) return;
+    var url = stream.url;
+    if (onIPhone && !stream.isLocalFile) {
+      // iOS only decodes files ahead of playback. The song is going into the
+      // cache anyway; without the cache its silence stays.
+      if (!_mayCache) return;
+      final cached = await MusicCache.instance
+          .storeAndWait(track.id, stream, limitMb: _ref.read(settingsProvider).maxCacheSizeMb);
+      if (cached == null || !mounted || d.trackId != track.id) return;
+      url = cached;
+    }
     final bounds = await AudioNative.analyzeSilence(
-      stream.url,
+      url,
       duration: duration,
       headers: stream.headers,
     );
@@ -1168,9 +1229,10 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     return q;
   }
 
+  bool get _mayCache => _pb.cacheMusic && (_metered != true || _pb.cacheOnMobile);
+
   void _cache(String id, StreamResult stream) {
-    final pb = _pb;
-    if (!pb.cacheMusic || (_metered == true && !pb.cacheOnMobile)) return;
+    if (!_mayCache) return;
     MusicCache.instance.store(id, stream, limitMb: _ref.read(settingsProvider).maxCacheSizeMb);
   }
 
@@ -1726,6 +1788,7 @@ bool sleepAfterSong = false;
   /// Ends the process once the media service has let go, so no engine,
   /// timer or player stays alive in the background.
   Future<void> _exitApp() async {
+    if (onIPhone) return;
     await Future<void>.delayed(const Duration(milliseconds: 400));
     exit(0);
   }
@@ -1738,6 +1801,9 @@ bool sleepAfterSong = false;
 
   void _armIdle(bool playing) {
     _idleTimer?.cancel();
+    // iOS suspends a paused app by itself; ending it would look like a crash
+    // when it is opened again.
+    if (onIPhone) return;
     _idleTimer = playing ? null : Timer(_idleRelease, () => unawaited(_releaseIdle()));
   }
 
@@ -1758,6 +1824,8 @@ bool sleepAfterSong = false;
   }
 
   Future<void> _halt() async {
+    _ref.read(playHistoryProvider).tracker.commit();
+    await _ref.read(playHistoryProvider).flush();
     _playGeneration++;
     _restorePending = null;
     if (state.currentTrack != null) {
@@ -1911,6 +1979,21 @@ List<FlipTrack>? _unshuffled;
     _saveSession();
   }
 
+  /// Inserts [tracks] right after the playing song, in their order.
+  void playNextAll(List<FlipTrack> tracks) {
+    final list = _clean(tracks);
+    if (list.isEmpty) return;
+    if (!state.hasTrack) {
+      playTrack(list.first, queue: list, queueIndex: 0);
+      return;
+    }
+    final q = List<FlipTrack>.from(state.queue)
+      ..insertAll((state.queueIndex + 1).clamp(0, state.queue.length), list);
+    state = state.copyWith(queue: q);
+    _updateAudioHandler();
+    _saveSession();
+  }
+
   void addToQueue(FlipTrack track) {
     if (!state.hasTrack) {
       playTrack(track, queue: [track], queueIndex: 0);
@@ -1942,6 +2025,19 @@ List<FlipTrack>? _unshuffled;
       queue: q,
       queueIndex: index < state.queueIndex ? state.queueIndex - 1 : state.queueIndex,
     );
+    _updateAudioHandler();
+    _saveSession();
+  }
+
+  /// Drops everything after the playing song, the radio that would refill the
+  /// queue and smart shuffle's suggestions included.
+  void clearUpcoming() {
+    _smartToken++;
+    _radioContinuation = null;
+    _radioPlaylistId = null;
+    _unshuffled = null;
+    final keep = (state.queueIndex + 1).clamp(0, state.queue.length);
+    state = state.copyWith(queue: state.queue.sublist(0, keep), suggested: const {});
     _updateAudioHandler();
     _saveSession();
   }
@@ -2156,7 +2252,13 @@ static const _headphoneTypes = {
                 _pausedByFocus = true;
               }
             case AudioInterruptionType.unknown:
-              if (state.isPlaying) unawaited(pause());
+              if (state.isPlaying) {
+                // iOS does not say why. It has already stopped the sound, so
+                // there is nothing to fade, and it says at the end whether
+                // to go on (a call) or not (another player).
+                unawaited(pause(fade: !onIPhone));
+                _pausedByFocus = onIPhone;
+              }
           }
         } else {
           switch (event.type) {
@@ -2166,7 +2268,7 @@ static const _headphoneTypes = {
             case AudioInterruptionType.pause:
               if (_pausedByFocus && !state.isPlaying) unawaited(resume());
             case AudioInterruptionType.unknown:
-              break;
+              _pausedByFocus = false;
           }
         }
       }));

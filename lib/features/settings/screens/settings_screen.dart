@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/support/platform.dart';
 import '../../../core/api/animated_artwork.dart';
 import '../../../core/api/download_service.dart';
 import '../../../core/api/motion_source.dart';
@@ -211,7 +212,7 @@ class SettingsScreen extends ConsumerWidget {
                             showToast(
                               context,
                               ok
-                                  ? 'New icon appears when you leave the app'
+                                  ? (onIPhone ? 'App icon changed' : 'New icon appears when you leave the app')
                                   : "Couldn't change the icon",
                               icon: Icons.apps_rounded,
                             );
@@ -383,7 +384,8 @@ class SettingsScreen extends ConsumerWidget {
               value: look.chromeArtwork,
               onChanged: (v) => lookN.update((s) => s.copyWith(chromeArtwork: v)),
             ),
-            _ToggleRow(
+            if (!onIPhone) // ProMotion is always on there.
+              _ToggleRow(
               icon: Icons.speed_rounded,
               title: 'Force 120 Hz',
               subtitle: 'Keep the screen at its fastest refresh rate. Uses more battery',
@@ -562,7 +564,8 @@ class SettingsScreen extends ConsumerWidget {
               value: pb.pauseOnMute,
               onChanged: (v) => pbN.update((s) => s.copyWith(pauseOnMute: v)),
             ),
-            _ToggleRow(
+            if (!onIPhone) // iOS always ends an app that is swiped away.
+              _ToggleRow(
               icon: Icons.power_settings_new_rounded,
               title: 'Stop when swiped away',
               subtitle: 'Closing Flipside from recent apps stops the music and shuts it down',
@@ -774,8 +777,10 @@ class SettingsScreen extends ConsumerWidget {
                           ? NeuTheme.accentColor(context)
                           : NeuTheme.onSurfaceVariant(context),
                     ),
-                    title: 'USB bit-perfect mode',
-                    subtitle: apiReady
+                    title: onIPhone ? 'USB Hi-Res mode' : 'USB bit-perfect mode',
+                    subtitle: onIPhone
+                        ? 'Asks iOS to run your DAC at the rate below, without effects'
+                        : apiReady
                         ? 'Bypasses Android resampling on supported USB DACs (Android 14+)'
                         : 'Requires Android 14 or newer',
                     value: bpOn,
@@ -793,7 +798,7 @@ class SettingsScreen extends ConsumerWidget {
                             ? (pb.usbSampleRateMode == UsbSampleRateMode.matchTrack
                                 ? 'Original rate'
                                 : 'Max DAC rate')
-                            : 'Turn on USB bit-perfect first',
+                            : 'Turn on ${onIPhone ? 'USB Hi-Res mode' : 'USB bit-perfect'} first',
                         child: NeuTabs(
                           margin: EdgeInsets.zero,
                           labels: const ['Match track', 'Highest DAC'],
@@ -809,7 +814,7 @@ class SettingsScreen extends ConsumerWidget {
                     icon: Icons.bolt_rounded,
                     title: 'Bypass DSP on USB DAC',
                     subtitle: bpOn
-                        ? 'Always active while USB bit-perfect mode is on'
+                        ? 'Always active while ${onIPhone ? 'USB Hi-Res' : 'USB bit-perfect'} mode is on'
                         : 'Skips EQ, bass, 3D width, boost and normalization on USB audio',
                     value: bpOn || pb.usbBypassFx,
                     enabled: !bpOn,
@@ -819,7 +824,7 @@ class SettingsScreen extends ConsumerWidget {
                     icon: Icons.volume_up_rounded,
                     title: 'Fixed volume on USB DAC',
                     subtitle: bpOn
-                        ? 'Always active while USB bit-perfect mode is on'
+                        ? 'Always active while ${onIPhone ? 'USB Hi-Res' : 'USB bit-perfect'} mode is on'
                         : 'Keeps app volume at 100% on USB audio for hardware DAC control',
                     value: bpOn || pb.usbFixedVolume,
                     enabled: !bpOn,
@@ -836,7 +841,8 @@ class SettingsScreen extends ConsumerWidget {
               onChanged: (v) => pbN.update((s) => s.copyWith(preloadNext: v)),
             ),
       ]),
-      _Group('NOTIFICATION', [
+      // iOS draws its own lock screen buttons.
+      if (!onIPhone) _Group('NOTIFICATION', [
             _NavRow(
               icon: Icons.west_rounded,
               title: 'Left button',
@@ -1092,7 +1098,7 @@ class SettingsScreen extends ConsumerWidget {
                     ? null
                     : () async {
                         final ok = await _confirm(context, 'Delete all chats?',
-                            'All $n Sonar chats will be removed from this phone.');
+                            'All $n Sonar chats will be removed from this $deviceNoun.');
                         if (ok != true) return;
                         await ref.read(sonarChatProvider.notifier).deleteAll();
                         if (context.mounted) showToast(context, 'Chats deleted');
@@ -1188,7 +1194,7 @@ class SettingsScreen extends ConsumerWidget {
                     ? null
                     : () async {
                         final ok = await _confirm(context, 'Delete all downloads?',
-                            'All $n downloaded songs will be removed from this phone.');
+                            'All $n downloaded songs will be removed from this $deviceNoun.');
                         if (ok != true) return;
                         await DownloadService.instance.clearAllDownloads();
                         ref.invalidate(downloadProvider);
@@ -2168,7 +2174,7 @@ class _DolbyStatusCard extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                '${output.current.name} does not support Dolby Atmos passthrough or Android Spatial Audio.',
+                '${output.current.name} does not support Dolby Atmos passthrough or ${onIPhone ? '' : 'Android '}Spatial Audio.',
                 style: NeuTheme.caption(context, size: 12.5),
               ),
             ),
@@ -2183,9 +2189,9 @@ class _DolbyStatusCard extends StatelessWidget {
       if (dolby.canSpatialize)
         dolby.spatializerEnabled
             ? (dolby.headTracking
-                ? 'Android Spatializer active · Head tracking ready'
-                : 'Android Spatializer active')
-            : 'Android Spatializer available (turn on in system Sound settings)',
+                ? '${onIPhone ? 'Spatial Audio' : 'Android Spatializer'} active · Head tracking ready'
+                : '${onIPhone ? 'Spatial Audio' : 'Android Spatializer'} active')
+            : '${onIPhone ? 'Spatial Audio' : 'Android Spatializer'} available (turn on in system Sound settings)',
       if (dolby.oemDolby) 'System Dolby Audio engine detected',
     ];
 

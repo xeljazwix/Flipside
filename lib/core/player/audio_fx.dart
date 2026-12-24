@@ -83,6 +83,13 @@ class FxCurve {
           ),
       ];
 
+  /// The filters of one channel as flat triples (frequency, gain in dB,
+  /// octaves). The iPhone's chain runs them as they are, without sampling
+  /// them into bands first.
+  static List<double> peaks(PlaybackSettings s, {required bool left}) => [
+        for (final p in [..._common(s), ..._width(s, left: left)]) ...[p.freq, p.gainDb, p.octaves],
+      ];
+
   static List<double> left(PlaybackSettings s) => curve([..._common(s), ..._width(s, left: true)]);
   static List<double> right(PlaybackSettings s) => curve([..._common(s), ..._width(s, left: false)]);
 

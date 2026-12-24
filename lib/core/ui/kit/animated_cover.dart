@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../../api/animated_artwork.dart';
 import '../../models/music_models.dart';
 import '../../player/audio_native.dart';
+import '../../support/platform.dart';
 import '../../player/player_provider.dart';
 import '../../theme/appearance_provider.dart';
 
@@ -129,8 +130,9 @@ class _AnimatedCoverState extends ConsumerState<AnimatedCover> {
     if (!mounted || gen != _gen) return;
     debugPrint('[AnimatedCover] playing ${local ?? url}');
     final options = VideoPlayerOptions(
-      // Never take audio focus from the music.
-      mixWithOthers: true,
+      // Never take audio focus from the music. On iOS the setting covers the
+      // whole app, and a player that mixes with others loses the lock screen.
+      mixWithOthers: !onIPhone,
       preventsDisplaySleepDuringVideoPlayback: false,
     );
     final v = local != null

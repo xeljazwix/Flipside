@@ -25,7 +25,7 @@ const _code = [
 
 const _packages = [
   _Credit('Flutter', 'The UI toolkit.', 'BSD-3-Clause', 'https://flutter.dev'),
-  _Credit('just_audio', 'Playback through ExoPlayer.', 'MIT', 'https://pub.dev/packages/just_audio'),
+  _Credit('just_audio', 'Playback through ExoPlayer and AVPlayer.', 'MIT', 'https://pub.dev/packages/just_audio'),
   _Credit('audio_service', 'Media notification and lock screen controls.', 'MIT',
       'https://pub.dev/packages/audio_service'),
   _Credit('youtube_explode_dart', 'A fallback for audio streams.', 'BSD-3-Clause',

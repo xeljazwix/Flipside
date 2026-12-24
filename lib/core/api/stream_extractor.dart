@@ -276,6 +276,7 @@ class StreamExtractor {
           .whereType<Map>()
           .where((f) =>
               (f['mimeType']?.toString() ?? '').startsWith('audio/') &&
+              StreamService.canPlay(f['mimeType'].toString()) &&
               (f['url']?.toString().isNotEmpty ?? false))
           .toList();
       if (adaptiveFormats.isEmpty) return null;
@@ -293,7 +294,8 @@ class StreamExtractor {
         mimeType: pick['mimeType']?.toString() ?? 'audio/mp4',
         bitrate: (pick['bitrate'] as num?)?.toInt() ?? 0,
         itag: (pick['itag'] as num?)?.toInt() ?? 0,
-        duration: secs != null ? Duration(seconds: secs) : null,
+        duration: StreamService.exactDuration(pick) ??
+            (secs != null ? Duration(seconds: secs) : null),
         loudnessDb: ((data['playerConfig']?['audioConfig']?['loudnessDb'] ??
                 pick['loudnessDb']) as num?)
             ?.toDouble(),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/support/platform.dart';
 import '../../../core/networking/app_router.dart';
 import '../../../core/sonar/sonar_chat.dart';
 import '../../../core/sonar/sonar_client.dart';
@@ -477,7 +478,7 @@ class _KeySheetState extends ConsumerState<_KeySheet> {
             _sheetTitle(context, '${p.label.toUpperCase()} API KEY',
                 caption: saved
                     ? 'A key is saved. Paste a new one to replace it.'
-                    : 'Stored on this phone in secure storage. Only sent to ${p.label}.'),
+                    : 'Stored on this $deviceNoun in secure storage. Only sent to ${p.label}.'),
             const SizedBox(height: 6),
             NeuTextField(
               controller: _c,
@@ -1053,7 +1054,7 @@ class _WebKeySheetState extends ConsumerState<_WebKeySheet> {
                     ? 'A Firecrawl key is saved. Paste a new one to replace it.'
                     : 'Lets Sonar search the whole web with Firecrawl. The free plan '
                         'covers about 500 searches a month, no card needed. The key '
-                        'stays on this phone and is only sent to Firecrawl.'),
+                        'stays on this $deviceNoun and is only sent to Firecrawl.'),
             const SizedBox(height: 6),
             NeuTextField(
               controller: _c,

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/auth/yt_session.dart';
+import '../../core/support/platform.dart';
 import '../../core/theme/neumorphic_theme.dart';
 import '../../core/ui/widgets/neu_button.dart';
 import '../../core/ui/widgets/neu_container.dart';
@@ -16,7 +17,7 @@ import '../../core/ui/widgets/neu_container.dart';
 ///
 /// The WebView keeps its default user agent: Google accepts the stock Android
 /// WebView here, and spoofing a desktop browser makes the session look
-/// inconsistent.
+/// inconsistent. iOS's web view has to name Safari ([kIPhoneSafari]).
 class WebViewLoginScreen extends StatefulWidget {
   const WebViewLoginScreen({super.key});
 
@@ -49,9 +50,11 @@ class _WebViewLoginScreenState extends State<WebViewLoginScreen> {
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setUserAgent(onIPhone ? kIPhoneSafari : null)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onNavigationRequest: (request) => _isAllowedUrl(request.url)
+          // iOS also asks about frames inside the page.
+          onNavigationRequest: (request) => !request.isMainFrame || _isAllowedUrl(request.url)
               ? NavigationDecision.navigate
               : NavigationDecision.prevent,
           onProgress: (p) {

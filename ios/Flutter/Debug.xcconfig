@@ -1,1 +1,3 @@
 #include "Generated.xcconfig"
+// The Home Screen icon variants (AppIcon-*.appiconset) ship with the app.
+ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES

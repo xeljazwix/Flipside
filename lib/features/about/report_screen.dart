@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/support/platform.dart';
 import '../../core/debug/app_log.dart';
 import '../../core/support/app_info.dart';
 import '../../core/support/issue_report.dart';
@@ -218,7 +219,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                   _SwitchRow(
                     icon: Icons.phone_android_rounded,
                     title: 'Device info',
-                    subtitle: 'App version, phone model, Android version',
+                    subtitle: 'App version, phone model, ${onIPhone ? 'iOS' : 'Android'} version',
                     value: _withDevice,
                     onChanged: (v) => setState(() => _withDevice = v),
                   ),

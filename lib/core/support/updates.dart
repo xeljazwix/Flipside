@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_info.dart';
 import 'links.dart';
+import 'platform.dart';
 
 /// A published GitHub release of Flipside.
 class Release {
@@ -32,7 +33,7 @@ class Release {
   String get versionLabel => version.join('.');
 
   /// Where "Download" goes: the APK itself, else the release page.
-  String get downloadUrl => apkUrl ?? pageUrl;
+  String get downloadUrl => onIPhone ? pageUrl : apkUrl ?? pageUrl;
 }
 
 class Updates {

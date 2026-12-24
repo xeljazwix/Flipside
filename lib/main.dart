@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:audio_service/audio_service.dart';
@@ -12,11 +14,16 @@ import 'core/car/car_browser.dart';
 import 'core/car/car_ids.dart';
 import 'core/player/audio_handler.dart';
 import 'core/player/player_provider.dart';
+import 'core/recap/recap_provider.dart';
+import 'core/support/platform.dart';
 import 'core/ui/screen_shape.dart';
 import 'core/ui/widgets/launch_intro.dart';
 import 'core/debug/app_log.dart';
 import 'core/onboarding/onboarding.dart';
 import 'features/about/updates_screen.dart';
+
+// ignore: unused_element, kept so the listener stays registered
+late final AppLifecycleListener _lifecycle;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -85,9 +92,15 @@ void main() async {
   // top bars follow it).
   WidgetsBinding.instance.addPostFrameCallback((_) => ScreenShape.load());
 
+  // Counted plays are written when the app leaves the screen: the system may
+  // end it in the background without telling.
+  _lifecycle = AppLifecycleListener(
+    onHide: () => unawaited(container.read(playHistoryProvider).flush()),
+  );
+
   // A new GitHub release, offered a few seconds after launch (not over the
-  // onboarding).
-  if (!Onboarding.pending) checkForUpdateOnStart();
+  // onboarding). Releases carry an Android package only, so not on iPhone.
+  if (!Onboarding.pending && !onIPhone) checkForUpdateOnStart();
 }
 
 class FlipsideApp extends ConsumerWidget {

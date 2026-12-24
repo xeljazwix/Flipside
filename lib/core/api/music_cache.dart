@@ -122,6 +122,14 @@ class MusicCache {
     });
   }
 
+  /// Caches [videoId] and waits for it: the file's path, or null when it
+  /// could not be saved.
+  Future<String?> storeAndWait(String videoId, StreamResult stream, {required int limitMb}) async {
+    store(videoId, stream, limitMb: limitMb);
+    await _queue;
+    return (await lookup(videoId))?.url;
+  }
+
   Future<void> _fetch(String videoId, StreamResult stream) async {
     final dir = await _dir();
     final lowerMime = stream.mimeType.toLowerCase();
