@@ -1,4 +1,3 @@
-> **iPhone build.** This private copy also runs on iPhone. See [docs/IPHONE.md](docs/IPHONE.md).
 <div align="center">
 
 <picture>
@@ -231,6 +230,8 @@ flutter pub get
 flutter build apk
 adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
+
+The iPhone app builds on a Mac or in the cloud. See [docs/IPHONE.md](docs/IPHONE.md).
 
 Before opening a pull request, run `flutter analyze` and `flutter test`. See
 [COLLABORATORS.md](COLLABORATORS.md) for the full setup and the

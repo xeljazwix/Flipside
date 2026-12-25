@@ -1,5 +1,5 @@
 # Builds the unsigned .ipa for sideloading. Only runs when started by hand:
-# macOS minutes count ten times against the account's monthly allowance.
+# in a private repository macOS minutes count ten times against the allowance.
 name: iPhone build
 
 on:

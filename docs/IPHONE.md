@@ -1,8 +1,7 @@
 # Flipside on iPhone
 
-A private iPhone build of the Flutter app, based on upstream 1.0.3
-(`ad40fc9`), with the features Flipside for Windows had and Android did not.
-It is sideloaded, never published.
+Flipside also runs on iPhone, from the same Flutter code. There is no App
+Store version: the app is built as an unsigned `.ipa` and sideloaded.
 
 ## Building
 
@@ -11,8 +10,8 @@ start *iPhone .ipa* on the app's page there and download `Flipside.ipa` from
 its artifacts. *Simulator screenshots* runs the app in the simulator instead.
 Builds only start by hand. The free plan has 250 Mac minutes a month.
 
-*Actions > iPhone build* does the same on GitHub, but a macOS minute there
-counts as ten against the account's monthly allowance.
+*Actions > iPhone build* does the same on GitHub. In a private repository a
+macOS minute there counts as ten against the monthly allowance.
 
 On a Mac: `flutter build ios --release --no-codesign`, then zip
 `build/ios/iphoneos/Runner.app` inside a folder named `Payload`.
