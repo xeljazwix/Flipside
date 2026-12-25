@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../car/car_browser.dart';
 import '../car/car_ids.dart';
 import '../models/music_models.dart';
+import '../support/platform.dart';
 import 'playback_settings.dart';
 
 FlipsideAudioHandler? flipsideAudioHandler;
@@ -173,8 +174,9 @@ class FlipsideAudioHandler extends BaseAudioHandler
               name: 'close',
             ),
         };
-    final l = slot(left);
-    final r = slot(right);
+    // iOS has its own lock screen buttons and no room for custom ones.
+    final l = onIPhone ? null : slot(left);
+    final r = onIPhone ? null : slot(right);
     final playIndex = l == null ? 1 : 2;
 
     playbackState.add(
@@ -191,14 +193,15 @@ class FlipsideAudioHandler extends BaseAudioHandler
           MediaControl.skipToNext,
           ?r,
         ],
-        systemActions: const {
+        systemActions: {
           MediaAction.play,
           MediaAction.pause,
           MediaAction.skipToNext,
           MediaAction.skipToPrevious,
           MediaAction.seek,
-          MediaAction.rewind,
-          MediaAction.fastForward,
+          // On the iOS lock screen these would take the places of the
+          // previous and next buttons.
+          if (!onIPhone) ...{MediaAction.rewind, MediaAction.fastForward},
         },
         // Compact view (lock screen, collapsed): previous, play, next.
         androidCompactActionIndices: [playIndex - 1, playIndex, playIndex + 1],

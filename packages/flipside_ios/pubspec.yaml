@@ -1,0 +1,18 @@
+name: flipside_ios
+description: Flipside's native side on iPhone. The Swift counterpart of the Kotlin files in android/app/src/main, on the same channels, so the Dart code is shared.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.3
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: FlipsideIosPlugin

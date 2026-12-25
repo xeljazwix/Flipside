@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../support/platform.dart';
+
 /// What kind of output the music plays on.
 enum OutputKind {
   phone('This phone', 'Phone speaker'),
@@ -8,15 +10,20 @@ enum OutputKind {
   wired('Wired headphones', 'Wired'),
   usb('USB audio', 'USB'),
   hdmi('HDMI', 'HDMI'),
+  airplay('AirPlay', 'AirPlay'),
+  carplay('CarPlay', 'CarPlay'),
   car('Android Auto', 'Android Auto');
 
   /// Shown when the device has no name of its own.
-  final String fallbackName;
+  final String _fallbackName;
 
   /// The kind, under the name.
-  final String label;
+  final String _label;
+  String get label => this == phone && onIPhone ? 'iPhone speaker' : _label;
 
-  const OutputKind(this.fallbackName, this.label);
+  const OutputKind(this._fallbackName, this._label);
+
+  String get fallbackName => this == phone && onIPhone ? 'This iPhone' : _fallbackName;
 
   static OutputKind parse(Object? s) =>
       OutputKind.values.firstWhere((k) => k.name == s, orElse: () => OutputKind.phone);

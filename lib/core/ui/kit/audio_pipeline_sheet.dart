@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/stream_service.dart';
 import '../../player/audio_output.dart';
+import '../../support/platform.dart';
 import '../../player/playback_settings.dart';
 import '../../player/player_provider.dart';
 import '../../theme/neumorphic_theme.dart';
@@ -482,6 +483,7 @@ class _AudioPipelineSheetState extends ConsumerState<_AudioPipelineSheet> {
     required bool dolbyActive,
     required bool bitPerfectLive,
   }) {
+    final decoder = onIPhone ? 'AVPlayer' : 'MediaCodec';
     final sourceTitle = stream == null ? 'No active stream' : stream.sourceLabel;
     final delivery = stream == null
         ? 'Idle'
@@ -493,15 +495,15 @@ class _AudioPipelineSheetState extends ConsumerState<_AudioPipelineSheet> {
         : '$delivery${stream.itag > 0 ? ' · itag ${stream.itag}' : ''}';
 
     final decodeTitle = stream == null
-        ? 'ExoPlayer decoder'
+        ? onIPhone ? 'AVPlayer decoder' : 'ExoPlayer decoder'
         : stream.isLossless
             ? '${stream.codecLabel} -> Uncompressed PCM'
             : '${stream.codecLabel.isNotEmpty ? stream.codecLabel : stream.mimeType} -> PCM';
     final decodeSub = stream == null
         ? 'Waiting for audio frames'
         : stream.isLossless
-            ? '${stream.resolutionLabel ?? 'Bit-exact decode'} · Dual-deck MediaCodec'
-            : '${stream.kbps > 0 ? '${stream.kbps} kbps lossy' : stream.mimeType} · Dual-deck MediaCodec';
+            ? '${stream.resolutionLabel ?? 'Bit-exact decode'} · Dual-deck $decoder'
+            : '${stream.kbps > 0 ? '${stream.kbps} kbps lossy' : stream.mimeType} · Dual-deck $decoder';
 
     final String dspTitle;
     final String dspSub;
@@ -532,7 +534,7 @@ class _AudioPipelineSheetState extends ConsumerState<_AudioPipelineSheet> {
         dspSub = 'No EQ, normalization or boost applied';
         dspHighlight = false;
       } else {
-        dspTitle = 'Native DynamicsProcessing';
+        dspTitle = onIPhone ? 'Flipside effect chain' : 'Native DynamicsProcessing';
         dspSub = '${active.join(' · ')} · -1 dB limiter';
         dspHighlight = false;
       }
@@ -556,6 +558,12 @@ class _AudioPipelineSheetState extends ConsumerState<_AudioPipelineSheet> {
           : 'System Dolby Audio ($sysRate)';
       mixerSub = output.dolby.summary;
       mixerHighlight = true;
+    } else if (onIPhone) {
+      mixerTitle = output.dolby.spatializerEnabled ? 'Spatial Audio ($sysRate)' : 'iOS mixer ($sysRate)';
+      mixerSub = output.isUsbActive && pb.usbBitPerfect
+          ? 'Asked to run at the rate your DAC needs'
+          : 'System mixer at $sysRate${pb.crossfade > 0 ? ' · Crossfade ready' : ''}';
+      mixerHighlight = output.dolby.spatializerEnabled;
     } else if (output.isUsbActive && pb.usbBitPerfect) {
       mixerTitle = 'AudioFlinger ($sysRate)';
       mixerSub = output.supportsUsbBitPerfectApi
@@ -588,6 +596,10 @@ class _AudioPipelineSheetState extends ConsumerState<_AudioPipelineSheet> {
         outSub = 'Digital PCM -> HDMI receiver DAC';
       case OutputKind.car:
         outSub = 'Android Auto audio route -> Car head unit';
+      case OutputKind.airplay:
+        outSub = 'Lossless over Wi-Fi -> AirPlay receiver DAC';
+      case OutputKind.carplay:
+        outSub = 'CarPlay audio route -> Car head unit';
       case OutputKind.phone:
         outSub = 'Internal DAC -> Amplifier -> Phone speaker';
     }
@@ -620,7 +632,7 @@ class _AudioPipelineSheetState extends ConsumerState<_AudioPipelineSheet> {
         highlight: dspHighlight,
       ),
       _Stage(
-        label: 'ANDROID MIXER',
+        label: onIPhone ? 'IOS MIXER' : 'ANDROID MIXER',
         title: mixerTitle,
         subtitle: mixerSub,
         icon: bitPerfectLive ? Icons.verified_outlined : Icons.layers_outlined,
@@ -641,7 +653,8 @@ class _AudioPipelineSheetState extends ConsumerState<_AudioPipelineSheet> {
         OutputKind.wired => Icons.headphones_rounded,
         OutputKind.usb => Icons.usb_rounded,
         OutputKind.hdmi => Icons.tv_rounded,
-        OutputKind.car => Icons.directions_car_rounded,
+        OutputKind.airplay => Icons.airplay_rounded,
+        OutputKind.car || OutputKind.carplay => Icons.directions_car_rounded,
         OutputKind.phone => Icons.smartphone_rounded,
       };
 }

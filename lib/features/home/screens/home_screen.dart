@@ -6,6 +6,7 @@ import '../../../core/auth/auth_service.dart';
 import '../../../core/auth/spotify_auth_notifier.dart';
 import '../../../core/models/music_models.dart';
 import '../../../core/networking/app_router.dart';
+import '../../../core/recap/recap_provider.dart';
 import '../../../core/sources/music_source_provider.dart';
 import '../../../core/theme/neumorphic_theme.dart';
 import '../../../core/ui/kit/artwork.dart';
@@ -19,6 +20,7 @@ import '../../../core/ui/kit/source_switch.dart';
 import '../../../core/ui/kit/track_tile.dart';
 import '../../../core/ui/widgets/neu_button.dart';
 import '../../../core/ui/widgets/neu_container.dart';
+import '../../../core/ui/widgets/neu_icon_button.dart';
 import '../../auth/connect_flows.dart';
 import '../../spotify/spotify_providers.dart';
 
@@ -70,10 +72,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (mounted) setState(() => _isLoading = false);
       return;
     }
+    if (_shelves.isEmpty && _selectedChip == null) {
+      // The last visit's Home at once; the fresh one replaces it.
+      final saved = await YouTubeMusicService.instance.savedHomePage();
+      if (!mounted || gen != _generation) return;
+      if (saved != null) {
+        setState(() {
+          _chips = saved.chips;
+          _shelves = saved.shelves;
+          _isLoading = false;
+          _failed = false;
+        });
+      }
+    }
     try {
       final page = await YouTubeMusicService.instance
           .getHomePage(params: _selectedChip?.params);
       if (!mounted || gen != _generation) return;
+      // Offline: what is on screen beats an error.
+      if (page.shelves.isEmpty && _shelves.isNotEmpty && !_isLoading) return;
       setState(() {
         if (page.chips.isNotEmpty) _chips = page.chips;
         _shelves = page.shelves;
@@ -86,8 +103,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       debugPrint('[HomeScreen] Load Error: $e');
       if (mounted && gen == _generation) {
         setState(() {
+          _failed = _isLoading || _shelves.isEmpty;
           _isLoading = false;
-          _failed = true;
         });
       }
     }
@@ -159,9 +176,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ]
               : [
                   const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                  ..._shelfSlivers(shelves),
+                  ..._shelfSlivers([...shelves, ..._spotifyTaste]),
                 ],
         );
+  }
+
+  List<FlipShelf> get _spotifyTaste =>
+      ref.watch(spotifyTasteProvider).valueOrNull ?? const [];
+
+  /// The shelves with the ones made from the play log after the first. A mood
+  /// chip asks for something else than the usual, so they stay out then.
+  List<FlipShelf> _withTaste(List<FlipShelf> shelves) {
+    final taste = _selectedChip != null
+        ? const <FlipShelf>[]
+        : ref.watch(tasteShelvesProvider).valueOrNull ?? const <FlipShelf>[];
+    return [...shelves.take(1), ...taste, ...shelves.skip(1)];
   }
 
   static List<FlipShelf> _meshShelves(
@@ -194,6 +223,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _isLoading = true;
           _selectedChip = null;
           _chips = [];
+          _shelves = [];
         });
         _loadData();
       }
@@ -204,6 +234,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final meshed = source == HomeSource.meshed;
     final spConnected = ref.watch(spotifyConnectedProvider);
     final spHome = meshed && spConnected ? ref.watch(spotifyHomeProvider) : null;
+    final spTaste = meshed && spConnected ? _spotifyTaste : const <FlipShelf>[];
 
     final slivers = <Widget>[
       SliverToBoxAdapter(child: _Header()),
@@ -229,7 +260,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (!spConnected) {
         slivers.add(const SliverToBoxAdapter(child: _SpotifyMixBanner()));
       }
-      final spShelves = spHome?.valueOrNull ?? const <FlipShelf>[];
+      final spShelves = [...?spHome?.valueOrNull, ...spTaste];
       final ytReady = !_isLoading && !_failed;
       if (_isLoading && spShelves.isEmpty) {
         slivers.addAll(const [
@@ -255,7 +286,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ytReady ? _shelves : const [],
           spShelves,
         );
-        slivers.addAll(_shelfSlivers(combined));
+        slivers.addAll(_shelfSlivers(_withTaste(combined)));
         if (_isLoading || spHome?.isLoading == true || _isLoadingMore) {
           slivers.add(const SliverToBoxAdapter(child: SkeletonShelf()));
         }
@@ -279,7 +310,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       ));
     } else {
-      slivers.addAll(_shelfSlivers(_shelves));
+      slivers.addAll(_shelfSlivers(_withTaste(_shelves)));
       if (_isLoadingMore) {
         slivers.add(const SliverToBoxAdapter(child: SkeletonShelf()));
       }
@@ -294,6 +325,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         onRefresh: spotifyOnly
             ? () async {
                 ref.invalidate(spotifyHomeProvider);
+                ref.invalidate(spotifyTasteProvider);
                 await ref.read(spotifyHomeProvider.future).catchError((_) => <FlipShelf>[]);
               }
             : meshed && spConnected
@@ -527,6 +559,13 @@ class _Header extends ConsumerWidget {
               ),
             ),
           ),
+          NeuIconButton(
+            icon: Icons.insights_rounded,
+            size: 50,
+            tooltip: 'Recap',
+            onPressed: () => AppRouter.router.push(AppRouter.recap),
+          ),
+          const SizedBox(width: 12),
           NeuContainer(
             width: 50,
             height: 50,

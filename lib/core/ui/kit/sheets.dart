@@ -155,6 +155,7 @@ Future<void> showTrackOptions(
 }) async {
   // Spotify tracks act through their YouTube Music match (like, download,
   // add to playlist, go to album or artist).
+  final spotifyId = track.isSpotify ? track.id : null;
   if (track.isSpotify) {
     final resolved = await SpotifyMatcher.instance.resolve(track);
     if (resolved == null) {
@@ -169,6 +170,7 @@ Future<void> showTrackOptions(
   return showNeuSheet(
     (ctx) => _TrackOptions(
       track: track,
+      spotifyId: spotifyId,
       playlistId: playlistId,
       onRemoved: onRemoved,
       onClosePlayer: onClosePlayer,
@@ -179,6 +181,9 @@ Future<void> showTrackOptions(
 
 class _TrackOptions extends ConsumerWidget {
   final FlipTrack track;
+
+  /// Set when the song was opened from Spotify, whose link it then shares.
+  final String? spotifyId;
   final String? playlistId;
   final VoidCallback? onRemoved;
   final VoidCallback? onClosePlayer;
@@ -186,6 +191,7 @@ class _TrackOptions extends ConsumerWidget {
 
   const _TrackOptions({
     required this.track,
+    this.spotifyId,
     this.playlistId,
     this.onRemoved,
     this.onClosePlayer,
@@ -311,7 +317,9 @@ class _TrackOptions extends ConsumerWidget {
           close();
           Clipboard.setData(
             ClipboardData(
-              text: 'https://music.youtube.com/watch?v=${track.id}',
+              text: spotifyId != null
+                  ? 'https://open.spotify.com/track/$spotifyId'
+                  : 'https://music.youtube.com/watch?v=${track.id}',
             ),
           );
           toast('Link copied', Icons.link_rounded);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/support/platform.dart';
 import '../../core/networking/app_router.dart';
 import '../../core/support/app_info.dart';
 import '../../core/support/links.dart';
@@ -158,7 +159,7 @@ class _UpdateSheet extends StatelessWidget {
               Navigator.of(context).pop(UpdateSheetOutcome.startedDownload);
               openLink(context, release.downloadUrl);
             },
-            child: Text(release.apkUrl != null ? 'Download update' : 'Open release page'),
+            child: Text(release.apkUrl != null && !onIPhone ? 'Download update' : 'Open release page'),
           ),
           const SizedBox(height: 10),
           Row(

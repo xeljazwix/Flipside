@@ -15,6 +15,7 @@ import '../../features/library/screens/library_screen.dart';
 import '../../features/onboarding/onboarding_screen.dart';
 import '../../features/playlist/screens/playlist_screen.dart';
 import '../../features/search/screens/search_screen.dart';
+import '../../features/recap/recap_screen.dart';
 import '../../features/settings/screens/accounts_screen.dart';
 import '../../features/settings/screens/equalizer_screen.dart';
 import '../../features/settings/screens/player_editor_screen.dart';
@@ -24,6 +25,7 @@ import '../../features/settings/screens/settings_screen.dart';
 import '../../features/sonar/screens/sonar_screen.dart';
 import '../onboarding/onboarding.dart';
 import '../support/issue_report.dart';
+import '../support/platform.dart';
 import '../theme/neumorphic_theme.dart';
 import '../ui/kit/page_motion.dart';
 import '../ui/widgets/global_player_overlay.dart';
@@ -49,6 +51,9 @@ class AppRouter {
   static const String credits = '/settings/credits';
   static const String privacy = '/settings/privacy';
   static const String playerEditor = '/settings/player-editor';
+
+  /// Weekly, monthly and yearly listening recaps.
+  static const String recap = '/recap';
 
   /// The first-launch onboarding, outside the shell (no nav or player).
   static const String welcome = '/welcome';
@@ -175,6 +180,10 @@ class AppRouter {
             pageBuilder: (c, s) => _detail(s, const EqualizerScreen()),
           ),
           GoRoute(
+            path: recap,
+            pageBuilder: (c, s) => _detail(s, const RecapScreen()),
+          ),
+          GoRoute(
             path: accounts,
             pageBuilder: (c, s) => _detail(s, const AccountsScreen()),
           ),
@@ -234,6 +243,29 @@ class AppRouter {
       body: Center(child: Text('Page not found: ${state.uri}')),
     ),
   );
+}
+
+/// Goes back when a finger is dragged in from the left edge.
+class _EdgeSwipeBack extends StatefulWidget {
+  const _EdgeSwipeBack();
+
+  @override
+  State<_EdgeSwipeBack> createState() => _EdgeSwipeBackState();
+}
+
+class _EdgeSwipeBackState extends State<_EdgeSwipeBack> {
+  double _dx = 0;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => _dx = 0,
+        onHorizontalDragUpdate: (d) => _dx += d.delta.dx,
+        onHorizontalDragEnd: (d) {
+          final flung = (d.primaryVelocity ?? 0) > 350 && _dx > 12;
+          if (flung || _dx > MediaQuery.sizeOf(context).width * 0.3) AppRouter.back();
+        },
+      );
 }
 
 /// Shell: the page, the floating navigation pill and the player overlay in
@@ -298,6 +330,9 @@ class MainNavigation extends ConsumerWidget {
                 ),
               ),
             ),
+            // iPhones have no back button: a swipe from the left edge.
+            if (onIPhone && (index < 0 || top != AppRouter._tabs[index]))
+              const Positioned(left: 0, top: 0, bottom: 0, width: 22, child: _EdgeSwipeBack()),
             Positioned.fill(
               child: GlobalPlayerOverlay(
                 navIndex: index,

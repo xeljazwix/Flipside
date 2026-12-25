@@ -62,6 +62,40 @@ class YouTubeMusicService {
   Future<FlipHomePage> getHomePage({String? params}) async {
     _ensureInitialized();
     final data = await _httpClient.browse('FEmusic_home', params: params);
+    final page = _homeFrom(data);
+    if (params == null && page.shelves.isNotEmpty) unawaited(_saveHome(data));
+    return page;
+  }
+
+  Future<File> _homeFile() async =>
+      File('${(await getApplicationSupportDirectory()).path}/home.json');
+
+  Future<void> _saveHome(Map data) async {
+    try {
+      final f = await _homeFile();
+      await f.writeAsString('${isAuthenticated ? 1 : 0}${jsonEncode(data)}');
+    } catch (e) {
+      debugPrint('[YouTubeMusicService] home not saved: $e');
+    }
+  }
+
+  /// Home as it was on the last visit, to show while the new one loads. Null
+  /// when there is none, or it belongs to the other sign-in state.
+  Future<FlipHomePage?> savedHomePage() async {
+    try {
+      final f = await _homeFile();
+      if (!await f.exists()) return null;
+      final text = await f.readAsString();
+      if (!text.startsWith(isAuthenticated ? '1' : '0')) return null;
+      final page = _homeFrom((jsonDecode(text.substring(1)) as Map).cast<String, dynamic>());
+      return page.shelves.isEmpty ? null : page;
+    } catch (e) {
+      debugPrint('[YouTubeMusicService] saved home not read: $e');
+      return null;
+    }
+  }
+
+  FlipHomePage _homeFrom(Map<String, dynamic> data) {
     if (data.isEmpty) return const FlipHomePage();
 
     final sectionList = _primarySectionList(data);

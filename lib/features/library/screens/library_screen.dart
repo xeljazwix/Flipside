@@ -8,6 +8,8 @@ import '../../../core/library/library_actions.dart';
 import '../../../core/models/music_models.dart';
 import '../../../core/networking/app_router.dart';
 import '../../../core/player/player_provider.dart';
+import '../../../core/recap/recap_provider.dart';
+import '../../../core/support/platform.dart';
 import '../../../core/sources/music_source_provider.dart';
 import '../../../core/theme/neumorphic_theme.dart';
 import '../../../core/ui/kit/artwork.dart';
@@ -27,10 +29,11 @@ import '../../recognize/recognized_list.dart';
 import '../../settings/providers/download_provider.dart';
 import '../../spotify/spotify_providers.dart';
 import '../providers/library_provider.dart';
+import '../widgets/download_queue.dart';
 
-enum _Tab { playlists, songs, albums, artists, downloads, recognized }
+enum _Tab { playlists, songs, albums, artists, history, downloads, recognized }
 
-const _tabLabels = ['Playlists', 'Liked songs', 'Albums', 'Artists', 'Downloads', 'Recognized'];
+const _tabLabels = ['Playlists', 'Liked songs', 'Albums', 'Artists', 'History', 'Downloads', 'Recognized'];
 
 class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
@@ -55,6 +58,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     ref.invalidate(spotifySavedAlbumsProvider);
     ref.invalidate(spotifyFollowedArtistsProvider);
     ref.invalidate(downloadedTracksProvider);
+    ref.invalidate(listenHistoryProvider);
     await ref.read(unifiedPlaylistsProvider.future).catchError((_) => <FlipPlaylist>[]);
   }
 
@@ -100,7 +104,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
     final showAz = anyConnected &&
         (_source == HomeSource.spotify ||
-            (_tab != _Tab.songs && _tab != _Tab.downloads && _tab != _Tab.recognized));
+            !const {_Tab.songs, _Tab.history, _Tab.downloads, _Tab.recognized}.contains(_tab));
 
     final header = SliverToBoxAdapter(
       child: Padding(
@@ -161,6 +165,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           onConnectSpotify: () => connectSpotify(context, ref),
         ),
       ));
+      if (ref.watch(recentSongsProvider.select((l) => l.isNotEmpty))) {
+        slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 30)));
+        slivers.add(const _HistorySliver());
+      }
       slivers.add(const SliverToBoxAdapter(
         child: Padding(
           padding: EdgeInsets.fromLTRB(20, 30, 20, 8),
@@ -218,6 +226,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               message: 'Subscribe to artists or save their songs.',
             ),
           ),
+        _Tab.history => const _HistorySliver(),
         _Tab.downloads => const _DownloadsSliver(),
         _Tab.recognized => const RecognizedSliver(),
       });
@@ -807,16 +816,74 @@ class _SpotifyLibrarySliver extends ConsumerWidget {
   }
 }
 
+/// What was played lately: on this device, and in the YouTube Music account.
+class _HistorySliver extends ConsumerWidget {
+  const _HistorySliver();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final signedIn = ref.watch(authProvider.select((s) => s.isSignedIn));
+    final here = ref.watch(recentSongsProvider);
+    final account = signedIn ? ref.watch(listenHistoryProvider) : null;
+    final player = ref.read(playerProvider.notifier);
+
+    Widget title(String text) => SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
+            child: _Label(text),
+          ),
+        );
+    Widget songs(List<FlipTrack> tracks) => SliverList.builder(
+          itemCount: tracks.length,
+          itemBuilder: (c, i) => TrackTile(
+            track: tracks[i],
+            onTap: () => player.playCollection(tracks, startIndex: i),
+          ),
+        );
+
+    if (here.isEmpty && (account == null || (account.valueOrNull?.isEmpty ?? false))) {
+      return const SliverToBoxAdapter(
+        child: MessageState(
+          icon: Icons.history_rounded,
+          title: 'Nothing played yet',
+          message: 'Songs you play show up here.',
+        ),
+      );
+    }
+    return SliverMainAxisGroup(slivers: [
+      if (here.isNotEmpty) ...[
+        title('ON THIS ${deviceNoun.toUpperCase()}'),
+        songs(account == null ? here : here.take(10).toList()),
+      ],
+      if (account != null) ...[
+        if (here.isNotEmpty) const SliverToBoxAdapter(child: SizedBox(height: 22)),
+        title('YOUTUBE MUSIC'),
+        account.when(
+          loading: () => const SliverToBoxAdapter(child: SkeletonTrackList()),
+          error: (e, _) => SliverToBoxAdapter(
+            child: MessageState.error(onAction: () => ref.invalidate(listenHistoryProvider)),
+          ),
+          data: songs,
+        ),
+      ],
+    ]);
+  }
+}
+
 class _DownloadsSliver extends ConsumerWidget {
   const _DownloadsSliver();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(downloadedTracksProvider);
-    return async.when(
+    final active = ref.watch(downloadProvider.select((m) => m.values.any((s) => s.listed)));
+    final list = async.when(
       loading: () => const SliverToBoxAdapter(child: SkeletonTrackList(count: 3)),
       error: (e, _) => const SliverToBoxAdapter(child: SizedBox.shrink()),
       data: (tracks) {
+        if (tracks.isEmpty && active) {
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        }
         if (tracks.isEmpty) {
           return const SliverToBoxAdapter(
             child: MessageState(
@@ -841,6 +908,14 @@ class _DownloadsSliver extends ConsumerWidget {
                         style: NeuTheme.caption(context, size: 13)),
                   ),
                   NeuIconButton(
+                    icon: Icons.shuffle_rounded,
+                    size: 46,
+                    iconColor: NeuTheme.accentColor(context),
+                    tooltip: 'Shuffle',
+                    onPressed: () => player.playCollection(tracks, shuffle: true),
+                  ),
+                  const SizedBox(width: 14),
+                  NeuIconButton(
                     icon: Icons.play_arrow_rounded,
                     size: 50,
                     isAccent: true,
@@ -852,13 +927,30 @@ class _DownloadsSliver extends ConsumerWidget {
           ),
           SliverList.builder(
             itemCount: tracks.length,
-            itemBuilder: (c, i) => TrackTile(
-              track: tracks[i],
-              onTap: () => player.playCollection(tracks, startIndex: i),
+            itemBuilder: (c, i) => Dismissible(
+              key: ValueKey('dl-${tracks[i].id}'),
+              direction: DismissDirection.endToStart,
+              onDismissed: (_) {
+                ref.read(downloadProvider.notifier).toggleDownload(tracks[i]);
+                showToast(context, 'Download removed', icon: Icons.download_rounded);
+              },
+              background: Container(
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 28),
+                child: Icon(Icons.delete_outline_rounded, color: NeuTheme.error),
+              ),
+              child: TrackTile(
+                track: tracks[i],
+                onTap: () => player.playCollection(tracks, startIndex: i),
+              ),
             ),
           ),
         ]);
       },
     );
+    return SliverMainAxisGroup(slivers: [
+      if (active) const DownloadQueueSliver(),
+      list,
+    ]);
   }
 }

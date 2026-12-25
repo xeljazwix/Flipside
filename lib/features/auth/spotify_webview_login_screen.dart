@@ -10,6 +10,7 @@ import '../../core/api/spotify_parser.dart';
 import '../../core/api/spotify_service.dart';
 import '../../core/auth/spotify_session.dart';
 import '../../core/models/music_models.dart';
+import '../../core/support/platform.dart';
 import '../../core/theme/neumorphic_theme.dart';
 import '../../core/ui/kit/source_badge.dart';
 import '../../core/ui/kit/toast.dart';
@@ -112,7 +113,7 @@ class _SpotifyWebViewLoginScreenState
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setUserAgent(_mobileUa)
+      ..setUserAgent(onIPhone ? kIPhoneSafari : _mobileUa)
       ..addJavaScriptChannel(
         'SpotifyNativeBridge',
         onMessageReceived: (msg) => _onBridgeMessage(msg.message),
@@ -120,6 +121,8 @@ class _SpotifyWebViewLoginScreenState
       ..setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {
+            // iOS also asks about frames inside the page.
+            if (!request.isMainFrame) return NavigationDecision.navigate;
             final uri = Uri.tryParse(request.url);
             if (uri == null) return NavigationDecision.prevent;
             if (uri.scheme == 'http' || uri.scheme == 'https') {
@@ -155,6 +158,9 @@ class _SpotifyWebViewLoginScreenState
             }
           },
           onWebResourceError: (error) {
+            // iOS reports a load replaced by the next one (a redirect, a
+            // refresh) as an error too; the page is fine.
+            if (onIPhone && const {-999, 102}.contains(error.errorCode)) return;
             if ((error.isForMainFrame ?? false) && mounted && !_done) {
               setState(() {
                 _isLoading = false;

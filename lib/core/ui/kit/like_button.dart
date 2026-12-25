@@ -43,7 +43,8 @@ class _LikeButtonState extends ConsumerState<LikeButton>
   }
 
   Future<void> _toggle(bool liked) async {
-    if (!YouTubeMusicService.instance.isAuthenticated) {
+    final onSpotify = ref.read(likesOnSpotifyProvider);
+    if (!YouTubeMusicService.instance.isAuthenticated && !onSpotify) {
       showAnchoredToast(context, 'Sign in from Library to like songs',
           icon: Icons.lock_outline_rounded);
       return;
@@ -59,7 +60,8 @@ class _LikeButtonState extends ConsumerState<LikeButton>
     if (r == null) {
       showAnchoredToast(context, "Couldn't update your likes");
     } else {
-      showAnchoredToast(context, r ? 'Added to Liked Music' : 'Removed from Liked Music',
+      final list = onSpotify ? 'Liked Songs on Spotify' : 'Liked Music';
+      showAnchoredToast(context, r ? 'Added to $list' : 'Removed from $list',
           emphasis: r,
           icon: r ? Icons.favorite_rounded : Icons.heart_broken_rounded);
     }

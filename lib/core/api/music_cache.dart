@@ -57,6 +57,7 @@ class MusicCache {
         String? sourceName;
         int? bitDepth;
         int? sampleRate;
+        int? ms;
         try {
           final meta = File('${dir.path}/$videoId.json');
           if (await meta.exists()) {
@@ -76,6 +77,7 @@ class MusicCache {
               }
               bitDepth = (decoded['bitDepth'] as num?)?.toInt();
               sampleRate = (decoded['sampleRate'] as num?)?.toInt();
+              ms = (decoded['ms'] as num?)?.toInt();
             }
           }
         } catch (_) {}
@@ -92,6 +94,7 @@ class MusicCache {
                 },
           bitrate: bitrate,
           itag: itag,
+          duration: ms == null ? null : Duration(milliseconds: ms),
           isLocalFile: true,
           isCached: true,
           loudnessDb: loudness,
@@ -120,6 +123,14 @@ class MusicCache {
         _pending.remove(videoId);
       }
     });
+  }
+
+  /// Caches [videoId] and waits for it: the file's path, or null when it
+  /// could not be saved.
+  Future<String?> storeAndWait(String videoId, StreamResult stream, {required int limitMb}) async {
+    store(videoId, stream, limitMb: limitMb);
+    await _queue;
+    return (await lookup(videoId))?.url;
   }
 
   Future<void> _fetch(String videoId, StreamResult stream) async {
@@ -173,6 +184,7 @@ class MusicCache {
       'mime': stream.mimeType,
       'itag': stream.itag,
       'source': stream.source,
+      if (stream.duration != null) 'ms': stream.duration!.inMilliseconds,
       if (stream.sourceName != null) 'sourceName': stream.sourceName,
       if (stream.bitDepth != null) 'bitDepth': stream.bitDepth,
       if (stream.sampleRate != null) 'sampleRate': stream.sampleRate,

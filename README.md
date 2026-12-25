@@ -231,6 +231,8 @@ flutter build apk
 adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
+The iPhone app builds on a Mac or in the cloud. See [docs/IPHONE.md](docs/IPHONE.md).
+
 Before opening a pull request, run `flutter analyze` and `flutter test`. See
 [COLLABORATORS.md](COLLABORATORS.md) for the full setup and the
 [design rules](AGENTS.md#design-rules) every screen follows.

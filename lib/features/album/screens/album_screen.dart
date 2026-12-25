@@ -63,6 +63,15 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
           children: [
             const SizedBox(height: 8),
             SheetAction(
+              icon: Icons.playlist_play_rounded,
+              label: 'Play album next',
+              onTap: () {
+                Navigator.pop(ctx);
+                ref.read(playerProvider.notifier).playNextAll(a.tracks);
+                showToast(context, 'Album plays next', icon: Icons.playlist_play_rounded);
+              },
+            ),
+            SheetAction(
               icon: Icons.queue_music_rounded,
               label: 'Add album to queue',
               onTap: () {

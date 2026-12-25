@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/networking/app_router.dart';
 import '../../../core/player/audio_output.dart';
+import '../../../core/support/platform.dart';
 import '../../../core/theme/neumorphic_theme.dart';
 import '../../../core/ui/kit/motion.dart';
 import '../../../core/ui/kit/sheets.dart';
@@ -14,7 +15,8 @@ IconData outputIcon(OutputKind kind) => switch (kind) {
       OutputKind.wired => Icons.headphones_rounded,
       OutputKind.usb => Icons.usb_rounded,
       OutputKind.hdmi => Icons.tv_rounded,
-      OutputKind.car => Icons.directions_car_rounded,
+      OutputKind.airplay => Icons.airplay_rounded,
+      OutputKind.car || OutputKind.carplay => Icons.directions_car_rounded,
     };
 
 /// The output the music plays on (phone, Bluetooth device, Android Auto…),
@@ -208,7 +210,8 @@ class _OutputSheet extends ConsumerWidget {
               },
             ),
           ),
-          FadeSlideIn(
+          if (!onIPhone) // iOS has it in the picker above.
+            FadeSlideIn(
             index: i++,
             child: SheetAction(
               icon: Icons.bluetooth_rounded,

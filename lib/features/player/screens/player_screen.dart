@@ -33,6 +33,7 @@ import '../../../core/ui/widgets/neu_button.dart';
 import '../../../core/ui/widgets/neu_container.dart';
 import '../../../core/ui/widgets/neu_icon_button.dart';
 import '../../settings/providers/settings_provider.dart';
+import '../lyric_share.dart';
 import '../widgets/audio_output_sheet.dart';
 import '../widgets/player_volume_bar.dart';
 import '../widgets/sleep_timer_sheet.dart';
@@ -1580,6 +1581,13 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
     return y > h * 0.12 && y < h * 0.7;
   }
 
+  /// Opens the lyric card editor on the line sung at [at].
+  void _share(Duration at) {
+    final track = ref.read(currentTrackProvider);
+    final result = ref.read(lyricsProvider).result;
+    if (track != null && result != null) openLyricShare(track, result, at: at);
+  }
+
   bool _onScroll(ScrollNotification n) {
     // Only the user's own drags detach; programmatic follow scrolls have no
     // drag details.
@@ -1678,6 +1686,11 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
               right: 16,
               child: const LyricsSourcePill(),
             ),
+            Positioned(
+              top: widget.stage ? 56 : 8,
+              left: 16,
+              child: _ShareLyricsPill(onTap: () => _share(ref.read(playerProvider).position)),
+            ),
           ],
         );
 
@@ -1688,7 +1701,12 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
     }
     final result = lyrics.result;
     if (result == null || !result.hasAnyLyrics) {
-      return const MessageState(icon: Icons.lyrics_outlined, title: 'No lyrics for this song');
+      return MessageState(
+        icon: Icons.lyrics_outlined,
+        title: 'No lyrics for this song',
+        actionLabel: 'Look again',
+        onAction: ref.read(lyricsProvider.notifier).refresh,
+      );
     }
 
     if (result.hasSyncedLyrics && settings.syncedLyricsEnabled) {
@@ -1770,6 +1788,12 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
               ref.read(playerProvider.notifier).seekTo(entry.start);
               if (_detached) _resync(topPad: topPad, estLine: estLine);
             },
+            onLongPress: line == null
+                ? null
+                : () {
+                    HapticFeedback.mediumImpact();
+                    _share(entry.start);
+                  },
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 11),
               // Every line has the same size and weight, so the text never
@@ -1860,11 +1884,100 @@ class _LyricsPaneState extends ConsumerState<_LyricsPane> with SingleTickerProvi
   }
 }
 
-class _QueuePane extends ConsumerWidget {
+class _ShareLyricsPill extends StatelessWidget {
+  final VoidCallback onTap;
+  const _ShareLyricsPill({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: NeuTheme.background(context).withAlpha(120),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.ios_share_rounded, size: 14, color: NeuTheme.onSurfaceVariant(context)),
+              const SizedBox(width: 6),
+              Text('Share',
+                  style: NeuTheme.caption(context, size: 12).copyWith(fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      );
+}
+
+class _QueuePane extends ConsumerStatefulWidget {
   const _QueuePane({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_QueuePane> createState() => _QueuePaneState();
+}
+
+class _QueuePaneState extends ConsumerState<_QueuePane> {
+  /// A row: 48 cover, 6 padding and 3 margin above and below.
+  static const _rowHeight = 66.0;
+
+  /// Opens at the playing song, with the one before it in sight.
+  late final _scroll = ScrollController(
+    initialScrollOffset: math.max(0, ref.read(playerProvider).queueIndex - 1) * _rowHeight,
+  );
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Widget _header(int count, int index) {
+    final p = ref.read(playerProvider.notifier);
+    Widget action(IconData icon, String label, VoidCallback? onTap) => Pressable(
+          onTap: onTap,
+          child: AnimatedOpacity(
+            duration: NeuTheme.animFast,
+            opacity: onTap == null ? 0.4 : 1,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 17, color: NeuTheme.accentColor(context)),
+                  const SizedBox(width: 6),
+                  Text(label, style: NeuTheme.body(context, size: 13, weight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 0, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${index + 1} of $count',
+              maxLines: 1,
+              style: NeuTheme.caption(context, size: 13),
+            ),
+          ),
+          action(Icons.radio_rounded, 'Radio', () async {
+            final ok = await p.startRadioFromCurrent();
+            if (mounted) {
+              showAnchoredToast(context, ok ? 'Radio up next' : "Couldn't start a radio",
+                  icon: Icons.radio_rounded);
+            }
+          }),
+          action(Icons.clear_all_rounded, 'Clear', index + 1 >= count ? null : p.clearUpcoming),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final queue = ref.watch(playerProvider.select((s) => s.queue));
     final index = ref.watch(playerProvider.select((s) => s.queueIndex));
     final suggested = ref.watch(playerProvider.select((s) => s.suggested));
@@ -1877,8 +1990,11 @@ class _QueuePane extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: ReorderableListView.builder(
-        padding: const EdgeInsets.only(top: 10, bottom: 20),
+      child: Column(children: [
+        _header(queue.length, index),
+        Expanded(child: ReorderableListView.builder(
+        scrollController: _scroll,
+        padding: const EdgeInsets.only(top: 6, bottom: 20),
         buildDefaultDragHandles: false,
         itemCount: queue.length,
         onReorder: p.moveQueueItem,
@@ -1968,6 +2084,14 @@ class _QueuePane extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if (t.duration case final d?)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}',
+                      style: NeuTheme.caption(context, size: 12),
+                    ),
+                  ),
                 ReorderableDragStartListener(
                   index: i,
                   child: Padding(
@@ -1994,7 +2118,8 @@ class _QueuePane extends ConsumerWidget {
             child: row,
           );
         },
-      ),
+      )),
+      ]),
     );
   }
 }

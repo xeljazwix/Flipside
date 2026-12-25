@@ -1,5 +1,5 @@
 name: flipside
-description: "Flipside, a YouTube Music client for Android with a neumorphic design."
+description: "Flipside, a YouTube Music client for Android and iPhone with a neumorphic design."
 publish_to: 'none'
 
 version: 1.0.3+2004
@@ -12,6 +12,8 @@ dependencies:
     sdk: flutter
   flipside_car:
     path: packages/flipside_car
+  flipside_ios:
+    path: packages/flipside_ios
 
   # State Management
   flutter_riverpod: ^2.4.9
@@ -52,20 +54,26 @@ dependencies:
   video_player: ^2.11.1
   liquid_glass_widgets: ^1.20.0
   image_picker: ^1.2.4
-  just_audio: ^0.10.6
+  # just_audio 0.10.6 with an equalizer for iOS (darwin/.../FlipsideFx.m).
+  just_audio:
+    path: packages/just_audio
   record: ^7.2.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   flutter_lints: ^6.0.0
 
 flutter:
+  # flutter_secure_storage 9 only ships a CocoaPods package.
+  config:
+    enable-swift-package-manager: false
+
   uses-material-design: true
 
   assets:
-    - assets/images/
-    - assets/icons/
     - assets/fonts/
 
   fonts:

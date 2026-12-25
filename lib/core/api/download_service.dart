@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/music_models.dart';
 import 'audio_addon.dart';
+import 'offline_covers.dart';
 import 'stream_service.dart';
 
 /// Downloads tracks for offline playback.
@@ -64,12 +65,15 @@ class DownloadService {
     bool jiosaavnEnabled = true,
     List<AudioAddon> audioAddons = const [],
     List<String> sourceOrder = const [],
+    CancelToken? cancel,
+    Set<String> skipSources = const {},
   }) async {
     if (activeDownloads.containsKey(track.id)) return;
     activeDownloads[track.id] = 0.0;
     onProgress?.call(track.id, 0.0);
 
     File? part;
+    String? source;
     try {
       final stream = await StreamService.instance.extractDirect(
         track.id,
@@ -83,7 +87,10 @@ class DownloadService {
         audioAddons: audioAddons,
         sourceOrder: sourceOrder,
         forDownload: true,
+        skipSources: skipSources,
       );
+      if (cancel?.isCancelled ?? false) throw cancel!.cancelError!;
+      source = stream?.source;
       if (stream == null) throw Exception('No downloadable stream');
 
       final lowerMime = stream.mimeType.toLowerCase();
@@ -106,6 +113,7 @@ class DownloadService {
           final end = total == null ? offset + _chunk - 1 : (offset + _chunk - 1).clamp(0, total - 1);
           final r = await _dio.get<List<int>>(
             stream.url,
+            cancelToken: cancel,
             options: Options(
               responseType: ResponseType.bytes,
               headers: {...stream.headers, 'Range': 'bytes=$offset-$end'},
@@ -134,10 +142,14 @@ class DownloadService {
         'title': track.title,
         'artist': track.artistName,
         'artistId': track.artistId,
+        if (track.artists.isNotEmpty)
+          'artists': [for (final a in track.artists) {'name': a.name, 'id': a.id}],
+        if (track.isExplicit) 'explicit': true,
         'album': track.albumName,
         'albumId': track.albumId,
         'thumb': track.largeThumbnail ?? track.thumbnailUrl,
         'duration': track.duration?.inSeconds,
+        if (stream.duration != null) 'ms': stream.duration!.inMilliseconds,
         'quality': quality.name,
         'bitrate': stream.bitrate,
         'mime': stream.mimeType,
@@ -148,6 +160,8 @@ class DownloadService {
         if (stream.sampleRate != null) 'sampleRate': stream.sampleRate,
       }));
 
+      await _saveCover(track, dir);
+
       activeDownloads.remove(track.id);
       onProgress?.call(track.id, 1.0);
     } catch (e) {
@@ -156,7 +170,38 @@ class DownloadService {
         if (part != null && await part.exists()) await part.delete();
       } catch (_) {}
       activeDownloads.remove(track.id);
-      onProgress?.call(track.id, -1.0);
+      final cancelled = cancel?.isCancelled ?? false;
+      if (!cancelled && source != null && !skipSources.contains(source)) {
+        // This source refused: the next one in the listener's order.
+        return downloadTrack(
+          track,
+          quality,
+          explicit: explicit,
+          jiosaavnEnabled: jiosaavnEnabled,
+          audioAddons: audioAddons,
+          sourceOrder: sourceOrder,
+          cancel: cancel,
+          skipSources: {...skipSources, source},
+        );
+      }
+      if (!cancelled) onProgress?.call(track.id, -1.0);
+    }
+  }
+
+  /// The cover beside the song, for when there is no network. The download
+  /// stands without it.
+  Future<void> _saveCover(FlipTrack track, Directory dir) async {
+    final url = track.largeThumbnail ?? track.thumbnailUrl;
+    if (url == null) return;
+    try {
+      final r = await _dio.get<List<int>>(url, options: Options(responseType: ResponseType.bytes));
+      final bytes = r.data;
+      if (bytes == null || bytes.isEmpty) return;
+      final file = File('${dir.path}/${track.id}.jpg');
+      await file.writeAsBytes(bytes);
+      OfflineCovers.add(url, file.path);
+    } catch (e) {
+      debugPrint('[DownloadService] cover not saved for ${track.id}: $e');
     }
   }
 
@@ -190,6 +235,7 @@ class DownloadService {
     String? sourceName;
     int? bitDepth;
     int? sampleRate;
+    Duration? duration;
     try {
       final meta = File('${dir.path}/$videoId.json');
       if (await meta.exists()) {
@@ -208,6 +254,11 @@ class DownloadService {
           }
           bitDepth = (j['bitDepth'] as num?)?.toInt();
           sampleRate = (j['sampleRate'] as num?)?.toInt();
+          final ms = (j['ms'] as num?)?.toInt();
+          final seconds = (j['duration'] as num?)?.toInt();
+          duration = ms != null
+              ? Duration(milliseconds: ms)
+              : (seconds == null ? null : Duration(seconds: seconds));
         }
       }
     } catch (_) {}
@@ -216,6 +267,7 @@ class DownloadService {
       mimeType: mime,
       bitrate: bitrate,
       itag: itag,
+      duration: duration,
       isLocalFile: true,
       source: source,
       sourceName: sourceName,
@@ -233,6 +285,8 @@ class DownloadService {
         final m = jsonDecode(await f.readAsString()) as Map;
         final id = m['id'].toString();
         if (await getOfflinePath(id) == null) continue;
+        final cover = File('${dir.path}/$id.jpg');
+        if (await cover.exists()) OfflineCovers.add(m['thumb']?.toString(), cover.path);
         out.add((
           await f.lastModified(),
           FlipTrack(
@@ -240,6 +294,12 @@ class DownloadService {
             title: m['title']?.toString() ?? 'Unknown',
             artistName: m['artist']?.toString() ?? 'Unknown Artist',
             artistId: m['artistId']?.toString(),
+            artists: [
+              for (final a in (m['artists'] as List? ?? const []))
+                if (a is Map)
+                  FlipArtistRef(name: a['name']?.toString() ?? '', id: a['id']?.toString()),
+            ],
+            isExplicit: m['explicit'] == true,
             albumName: m['album']?.toString(),
             albumId: m['albumId']?.toString(),
             thumbnailUrl: m['thumb']?.toString(),
@@ -257,7 +317,7 @@ class DownloadService {
 
   Future<void> deleteDownload(String videoId) async {
     final dir = await _dir();
-    for (final ext in [..._extensions, 'json']) {
+    for (final ext in [..._extensions, 'json', 'jpg']) {
       final file = File('${dir.path}/$videoId.$ext');
       if (await file.exists()) await file.delete();
     }
@@ -269,59 +329,4 @@ class DownloadService {
     if (await d.exists()) await d.delete(recursive: true);
     _dirFuture = null; // recreated on next use
   }
-
-  Future<void> downloadMany(
-    List<FlipTrack> tracks,
-    AudioQuality quality, {
-    bool explicit = true,
-    bool jiosaavnEnabled = true,
-    List<AudioAddon> audioAddons = const [],
-    List<String> sourceOrder = const [],
-  }) async {
-    final pending = tracks.where((t) => !activeDownloads.containsKey(t.id)).toList();
-    for (var i = 0; i < pending.length; i += 2) {
-      await Future.wait(pending.skip(i).take(2).map((t) => downloadTrack(
-            t,
-            quality,
-            explicit: explicit,
-            jiosaavnEnabled: jiosaavnEnabled,
-            audioAddons: audioAddons,
-            sourceOrder: sourceOrder,
-          )));
-    }
-  }
-
-  Future<void> downloadAlbum(
-    FlipAlbum album,
-    AudioQuality quality, {
-    bool explicit = true,
-    bool jiosaavnEnabled = true,
-    List<AudioAddon> audioAddons = const [],
-    List<String> sourceOrder = const [],
-  }) =>
-      downloadMany(
-        album.tracks,
-        quality,
-        explicit: explicit,
-        jiosaavnEnabled: jiosaavnEnabled,
-        audioAddons: audioAddons,
-        sourceOrder: sourceOrder,
-      );
-
-  Future<void> downloadPlaylist(
-    FlipPlaylist playlist,
-    AudioQuality quality, {
-    bool explicit = true,
-    bool jiosaavnEnabled = true,
-    List<AudioAddon> audioAddons = const [],
-    List<String> sourceOrder = const [],
-  }) =>
-      downloadMany(
-        playlist.tracks,
-        quality,
-        explicit: explicit,
-        jiosaavnEnabled: jiosaavnEnabled,
-        audioAddons: audioAddons,
-        sourceOrder: sourceOrder,
-      );
 }

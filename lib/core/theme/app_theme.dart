@@ -91,6 +91,7 @@ class AppTheme {
       iconTheme: const IconThemeData(color: onSurface, size: 24),
       pageTransitionsTheme: const PageTransitionsTheme(builders: {
         TargetPlatform.android: SoftLiftTransitionsBuilder(),
+        TargetPlatform.iOS: SoftLiftTransitionsBuilder(),
       }),
       dividerTheme: DividerThemeData(
         color: Colors.white.withAlpha((0.06 * 255).round()),
@@ -179,6 +180,7 @@ class AppTheme {
       iconTheme: const IconThemeData(color: onSurface, size: 24),
       pageTransitionsTheme: const PageTransitionsTheme(builders: {
         TargetPlatform.android: SoftLiftTransitionsBuilder(),
+        TargetPlatform.iOS: SoftLiftTransitionsBuilder(),
       }),
       dividerTheme: DividerThemeData(
         color: Colors.black.withAlpha((0.08 * 255).round()),

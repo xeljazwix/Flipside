@@ -87,6 +87,14 @@ class SpotifyService {
         '23e37f2e58d82d567f27080101d36609009d8c3676457b1086cb0acc55b72a5d',
     'canvas':
         '575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f',
+    'addToPlaylist':
+        'b907ad6b088d5bf7680fa81198996d58398c2d55dfcdf59fcc959e0be98a418a',
+    'addToLibrary':
+        '896ebcb47815681340860d121cb5d494e157e2a78d3950385cd54e0393c67148',
+    'removeFromLibrary':
+        '896ebcb47815681340860d121cb5d494e157e2a78d3950385cd54e0393c67148',
+    'areEntitiesInLibrary':
+        '134337999233cc6fdd6b1e6dbf94841409f04a946c5c7b744b09ba0dfe5a85ed',
   };
 
   final Dio _http = Dio(BaseOptions(
@@ -568,6 +576,41 @@ Future<Map<String, dynamic>> getMe() async {
       if (items.length < pageSize || offset >= total) break;
     }
     return out.length > max ? out.sublist(0, max) : out;
+  }
+
+  /// The playlists songs can be added to: the user's own and shared ones.
+  Future<List<FlipPlaylist>> getEditablePlaylists() async {
+    final me = (await getMe())['id']?.toString();
+    return [
+      for (final p in await getMyPlaylists())
+        if (p.isEditable || (me != null && me.isNotEmpty && p.authorId == me)) p,
+    ];
+  }
+
+  static List<String> _trackUris(List<String> ids) => [for (final id in ids) 'spotify:track:$id'];
+
+  Future<void> addToPlaylist(String playlistId, List<String> trackIds) =>
+      _graphqlPost('addToPlaylist', variables: {
+        'playlistUri': 'spotify:playlist:$playlistId',
+        'playlistItemUris': _trackUris(trackIds),
+        'newPosition': {'moveType': 'BOTTOM_OF_PLAYLIST', 'fromUid': null},
+        'interactionId': null,
+      });
+
+  Future<void> setTracksLiked(List<String> trackIds, bool liked) =>
+      _graphqlPost(liked ? 'addToLibrary' : 'removeFromLibrary', variables: {
+        'libraryItemUris': _trackUris(trackIds),
+        if (liked) 'interactionId': null,
+      });
+
+  Future<List<bool>> areTracksLiked(List<String> trackIds) async {
+    final r = await _graphqlPost('areEntitiesInLibrary',
+        variables: {'uris': _trackUris(trackIds)});
+    final found = (r['data'] as Map?)?['lookup'] as List? ?? const [];
+    return [
+      for (var i = 0; i < trackIds.length; i++)
+        i < found.length && ((found[i] as Map?)?['data'] as Map?)?['saved'] == true,
+    ];
   }
 
   Future<FlipPlaylist?> getPlaylist(String id) async {

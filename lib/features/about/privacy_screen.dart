@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../core/support/platform.dart';
 import '../../core/support/links.dart';
 import '../../core/ui/kit/detail_scaffold.dart';
 import 'about_widgets.dart';
 
-const _points = [
+final _points = [
   (
     Icons.cloud_off_rounded,
     'No Flipside server',
@@ -14,7 +15,7 @@ const _points = [
   (
     Icons.person_outline_rounded,
     'Your accounts stay on your phone',
-    'YouTube Music and Spotify sign-ins are kept in Android\'s encrypted storage '
+    'YouTube Music and Spotify sign-ins are kept in ${onIPhone ? 'the iPhone\'s Keychain' : 'Android\'s encrypted storage'} '
         'and only sent to Google and Spotify.'
   ),
   (

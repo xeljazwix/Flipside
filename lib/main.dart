@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:audio_service/audio_service.dart';
@@ -7,16 +9,23 @@ import 'core/networking/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/appearance_provider.dart';
 import 'core/theme/neumorphic_theme.dart';
+import 'core/api/download_service.dart';
 import 'core/api/youtube_music_service.dart';
 import 'core/car/car_browser.dart';
 import 'core/car/car_ids.dart';
 import 'core/player/audio_handler.dart';
 import 'core/player/player_provider.dart';
+import 'core/recap/recap_provider.dart';
+import 'core/support/platform.dart';
+import 'core/ui/kit/motion_level.dart';
 import 'core/ui/screen_shape.dart';
 import 'core/ui/widgets/launch_intro.dart';
 import 'core/debug/app_log.dart';
 import 'core/onboarding/onboarding.dart';
 import 'features/about/updates_screen.dart';
+
+// ignore: unused_element, kept so the listener stays registered
+late final AppLifecycleListener _lifecycle;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -85,9 +94,19 @@ void main() async {
   // top bars follow it).
   WidgetsBinding.instance.addPostFrameCallback((_) => ScreenShape.load());
 
+  // Learns which covers are saved beside downloads, for when there is no
+  // network.
+  unawaited(DownloadService.instance.listDownloads().then((_) {}, onError: (_) {}));
+
+  // Counted plays are written when the app leaves the screen: the system may
+  // end it in the background without telling.
+  _lifecycle = AppLifecycleListener(
+    onHide: () => unawaited(container.read(playHistoryProvider).flush()),
+  );
+
   // A new GitHub release, offered a few seconds after launch (not over the
-  // onboarding).
-  if (!Onboarding.pending) checkForUpdateOnStart();
+  // onboarding). Releases carry an Android package only, so not on iPhone.
+  if (!Onboarding.pending && !onIPhone) checkForUpdateOnStart();
 }
 
 class FlipsideApp extends ConsumerWidget {
@@ -102,6 +121,7 @@ class FlipsideApp extends ConsumerWidget {
         ? appearance.fixedAccent
         : dynamicAccent;
     NeuTheme.depth = appearance.depth;
+    MotionLevel.chosen = appearance.motion;
     ScreenShape.setHighRefresh(appearance.highRefresh);
     // Background tint / AMOLED: must be set before the themes are built.
     NeuTheme.applyPalette(tint: appearance.tint, amoled: appearance.amoled, artwork: dynamicAccent);
@@ -116,7 +136,15 @@ class FlipsideApp extends ConsumerWidget {
       // (the accent follows the artwork).
       themeAnimationDuration: Duration.zero,
       routerConfig: AppRouter.router,
-      builder: (context, child) => LaunchIntro(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        return MediaQuery(
+          data: media.copyWith(
+            disableAnimations: media.disableAnimations || appearance.motion != MotionLevel.full,
+          ),
+          child: LaunchIntro(child: child ?? const SizedBox.shrink()),
+        );
+      },
       debugShowCheckedModeBanner: false,
     );
   }

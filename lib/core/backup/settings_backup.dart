@@ -50,8 +50,9 @@ class SettingsBackup {
     'maxCacheSizeMb',
     'gaplessPlayback',
     'updates.checkOnStart',
+    'lyrics.shareDesign',
   };
-  static const _prefixes = ['appearance.', 'playback.', 'sonar.'];
+  static const _prefixes = ['appearance.', 'playback.', 'sonar.', 'recap.'];
 
   static bool _owned(String key) => _keys.contains(key) || _prefixes.any(key.startsWith);
 

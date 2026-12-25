@@ -3,16 +3,23 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:record/record.dart';
 
 import '../api/spotify_matcher.dart';
 import '../models/music_models.dart';
+import '../player/player_provider.dart';
+import '../support/platform.dart';
 import 'mic_spectrum.dart';
 import 'recognize_history.dart';
 import 'shazam_client.dart';
 import 'shazam_signature.dart';
+
+/// Shown when the microphone was refused; the page offers the way to Settings.
+final kMicDenied = 'Flipside needs the microphone to recognize songs. Allow it in '
+    '${onIPhone ? 'Settings' : 'Android settings'}.';
 
 enum RecognizePhase { idle, listening, found, notFound, failed }
 
@@ -75,7 +82,7 @@ class RecognizeNotifier extends StateNotifier<RecognizeState> {
     try {
       if (!await rec.hasPermission()) {
         if (run != _run) return;
-        _fail('Flipside needs the microphone to recognize songs. Allow it in Android settings.');
+        _fail(kMicDenied);
         return;
       }
       final stream = await rec.startStream(const RecordConfig(
@@ -236,6 +243,16 @@ class RecognizeNotifier extends StateNotifier<RecognizeState> {
         await r.stop();
       } catch (_) {}
       await r.dispose();
+      if (onIPhone) {
+        // Recording leaves the app in play-and-record, where music comes out
+        // quietly and in phone quality.
+        try {
+          final session = await AudioSession.instance;
+          await session.configure(const AudioSessionConfiguration.music());
+          // It also asked for 16 kHz, which would dull everything after it.
+          if (mounted) _ref.read(playerProvider.notifier).syncSampleRate();
+        } catch (_) {}
+      }
     }
   }
 

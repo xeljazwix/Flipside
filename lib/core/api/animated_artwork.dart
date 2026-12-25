@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/music_models.dart';
 import 'motion_source.dart';
+import '../support/platform.dart';
 import 'spotify_canvas_codec.dart';
 import 'spotify_matcher.dart';
 import 'spotify_service.dart';
@@ -762,6 +763,9 @@ static const _localBudgetBytes = 300 * 1024 * 1024;
     for (final p in parts.parts) {
       if (!_trusted(p.url)) throw StateError('untrusted segment');
     }
+
+    // The iPhone cannot open transport stream files; those keep streaming.
+    if (!parts.fragmentedMp4 && onIPhone) return null;
 
     final out = parts.fragmentedMp4 ? mp4 : ts;
     final tmp = File('${out.path}.part');

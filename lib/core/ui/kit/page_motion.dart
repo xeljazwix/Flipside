@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../theme/neumorphic_theme.dart';
 import '../screen_shape.dart';
+import 'motion_level.dart';
 
 /// Page motion for the whole app.
 ///
@@ -56,7 +57,9 @@ class SoftLift extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    final motion = MotionLevel.of(context);
+    if (motion == MotionLevel.off) return child;
+    if (motion == MotionLevel.reduced) {
       return FadeTransition(opacity: animation, child: child);
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -139,7 +142,9 @@ class FadeThrough extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    final motion = MotionLevel.of(context);
+    if (motion == MotionLevel.off) return child;
+    if (motion == MotionLevel.reduced) {
       return FadeTransition(opacity: animation, child: child);
     }
     final fade = CurvedAnimation(

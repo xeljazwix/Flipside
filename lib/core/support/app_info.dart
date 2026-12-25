@@ -11,6 +11,9 @@ class AppInfo {
   final String android;
   final int sdk;
 
+  /// The iOS version; empty on Android.
+  final String ios;
+
   const AppInfo({
     required this.version,
     required this.build,
@@ -18,6 +21,7 @@ class AppInfo {
     this.model = '',
     this.android = '',
     this.sdk = 0,
+    this.ios = '',
   });
 
   static const unknown = AppInfo(version: '?', build: '?');
@@ -34,11 +38,21 @@ class AppInfo {
         model: '${m['model'] ?? ''}',
         android: '${m['android'] ?? ''}',
         sdk: (m['sdk'] as num?)?.toInt() ?? 0,
+        ios: '${m['ios'] ?? ''}',
       );
     } on PlatformException {
       return unknown;
     } on MissingPluginException {
       return unknown;
+    }
+  }
+
+  /// Opens Flipside's page in the system settings (iOS).
+  static Future<bool> openSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openSettings') ?? false;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -55,7 +69,10 @@ class AppInfo {
   String describe() => [
         'App: Flipside $versionLabel',
         'Phone: $phone',
-        'Android: ${android.isEmpty ? '?' : android}${sdk > 0 ? ' (API $sdk)' : ''}',
+        if (ios.isNotEmpty)
+          'iOS: $ios'
+        else
+          'Android: ${android.isEmpty ? '?' : android}${sdk > 0 ? ' (API $sdk)' : ''}',
       ].join('\n');
 }
 
